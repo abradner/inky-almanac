@@ -1,6 +1,7 @@
 import json
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -366,3 +367,24 @@ def test_a_cleared_alert_redraws_at_once(frame, monkeypatch):
     recent = {"alert": "storm-1", "alert_drawn_at": 10_000 - 60}
     assert frame.alert_redraw_due(recent, "")  # back to the photo now, not in 10 min
     assert not frame.alert_redraw_due(recent, "storm-2")  # a reissue still waits
+
+
+def test_the_frame_never_rewrites_its_own_config():
+    """The one-off epi-ctl -> athena move (Nov 2026) is done and its code
+    removed: SERVER comes only from config.py as installed. A release that
+    rewrote config.py again, or named the old host, could strand the board."""
+    src = (Path(__file__).resolve().parents[1] / "almanac_frame.py").read_text()
+    assert "MIGRATE_TO" not in src and "config.py" not in src.replace("config.py (MODE, SERVER)", "")
+    assert "10.10.80.121" not in src
+
+
+def test_an_unreachable_server_just_backs_off(frame, monkeypatch):
+    """DNS failure or a host that's down is an ordinary failed cycle: the
+    usual backoff, no reset, and normal service as soon as it answers."""
+    stub_network(frame, monkeypatch, fail=OSError(-2))  # getaddrinfo failure on MicroPython
+    state = {}
+    assert [frame.cycle(state) for _ in range(5)] == [5, 10, 20, 30, 30]
+    assert not frame.resets
+    stub_network(frame, monkeypatch, info={"hash": "h", "size": 1, "sleep_minutes": 60})
+    assert frame.cycle(state) == 60
+    assert "fail_count" not in state
