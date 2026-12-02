@@ -314,3 +314,25 @@ def test_bom_holds_a_day_from_its_own_morning_issue(tmp_path):
     afternoon = next_morning.replace(">31<", ">25<").replace("Shower or two. Possible storm.", "Clearing.")
     held = bom.load_bom_days(c, now=2 * 10**6, get_text=lambda u: afternoon)[date(2026, 11, 11)]
     assert held.t_max == 31 and held.precis == "Shower or two. Possible storm"
+
+
+def test_bom_entries_cached_by_the_old_rule_are_not_trusted(tmp_path):
+    c = cfg(tmp_path)
+    (tmp_path / "bom-first-seen.json").write_text(json.dumps({"2026-11-11": {"t_max": 20.0, "precis": "Stale", "icon": "clear"}}))
+    # An evening issue (no max for 11 Nov) must not lock the stale 20 in.
+    evening = re.sub(r' <forecast-period index="0".*?</forecast-period>\n', "", PRECIS, flags=re.S)
+    evening = evening.replace('<element type="air_temperature_maximum" units="Celsius">29</element>', "")
+    got = bom.load_bom_days(c, now=0, get_text=lambda u: evening)[date(2026, 11, 11)]
+    assert got.t_max is None and got.precis == "Shower or two. Possible storm"
+
+
+def test_bom_afternoon_issue_seen_first_on_the_day_keeps_the_last_full_issue(tmp_path):
+    # The server starts in the evening: the first issue it sees on 11 Nov
+    # has no max for 11 Nov and an evening précis.
+    c = cfg(tmp_path)
+    bom.load_bom_days(c, now=0, get_text=lambda u: PRECIS)  # 11 Nov a day out: 29, shower
+    evening = re.sub(r' <forecast-period index="0".*?</forecast-period>\n', "", PRECIS, flags=re.S)
+    evening = evening.replace('<element type="air_temperature_maximum" units="Celsius">29</element>', "").replace(
+        "Shower or two. Possible storm.", "Clearing.")
+    got = bom.load_bom_days(c, now=10**6, get_text=lambda u: evening)[date(2026, 11, 11)]
+    assert got.t_max == 29 and got.precis == "Shower or two. Possible storm"

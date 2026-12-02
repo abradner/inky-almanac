@@ -113,17 +113,22 @@ def _keep_first_seen(cfg, days):
     for day, b in days.items():
         key = day.isoformat()
         held = seen.get(key) or {}
+        if "locked" not in held:
+            held = {}  # cached before 2 Dec 2026: possibly a week-old guess
         if held.get("locked"):
             if held.get("t_max") is None and b.t_max is not None:
                 held["t_max"] = b.t_max
-        else:
-            # Latest issue wins; a field it leaves out keeps the last one seen.
+        elif b.t_max is None:
+            # An issue without the day's max is an afternoon issue, whose
+            # précis describes the evening: keep what the last full issue said.
             held = {
-                "t_max": b.t_max if b.t_max is not None else held.get("t_max"),
-                "precis": b.precis or held.get("precis"),
-                "icon": b.icon or held.get("icon"),
+                "t_max": held.get("t_max"),
+                "precis": held.get("precis") or b.precis,
+                "icon": held.get("icon") or b.icon,
                 "locked": day <= today,
             }
+        else:
+            held = {"t_max": b.t_max, "precis": b.precis, "icon": b.icon, "locked": day <= today}
         seen[key] = held
         b.t_max = held["t_max"] if held.get("t_max") is not None else b.t_max
         b.precis = held.get("precis") or b.precis
