@@ -108,7 +108,7 @@ are in [development.md](development.md#adding-or-swapping-a-provider).
 | `base.py` | | the Protocols; `CachedHazardFeed` (fetch, check, cache, parse; stale after 90 min) |
 | `cache.py` | | `get_text`, `offline`, and `cached()`: a disk cache that never lets a failed `check` replace good data |
 | `openmeteo.py` | forecast | Open-Meteo hourly and daily (20 min TTL, shortened while a tier is active) |
-| `bom_precis.py` | outlook | BOM town forecast `IDN11060.xml`; keeps the first-seen max, précis and icon per day |
+| `bom_precis.py` | outlook | BOM town forecast `IDN11060.xml`; follows the latest max, précis and icon until the day arrives, then holds them |
 | `bom_obs.py` | observations | BOM state 10-minute XML `IDN60920.xml`; a three-hour rolling log |
 | `rfs_incidents.py` | hazards | RFS major incidents GeoJSON |
 | `hazardwatch.py` | hazards | SES warnings from HazardWatch's embedded page data |

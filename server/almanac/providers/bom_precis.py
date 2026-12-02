@@ -91,9 +91,20 @@ def load_bom_days(cfg, now=None, get_text=None):
 
 
 def _keep_first_seen(cfg, days):
-    """BOM's afternoon issue drops today's maximum and swaps the day précis
-    for the evening one. Keep the first-seen max, précis and icon per day, so
-    the poster doesn't quietly change (and refresh) mid-afternoon."""
+    """Follow BOM's latest numbers until a day arrives, then hold them.
+
+    A day further ahead takes each new issue's max, précis and icon, so a
+    long-range guess made a week out is replaced as the forecast firms up.
+    The first issue whose own first period is that day (BOM's "today": the
+    early-morning issue) locks them in, because the afternoon issue drops
+    today's maximum and swaps the day précis for the evening one, and the
+    poster shouldn't quietly change (and refresh) mid-afternoon.
+    (The name is historical: before 2 Dec 2026 the first value ever seen,
+    up to seven days out, was held, which left the poster several degrees
+    off a forecast that had since moved.)"""
+    if not days:
+        return days
+    today = min(days)  # the issue's first period is its today
     path = cfg.cache_dir / "bom-first-seen.json"
     try:
         seen = json.loads(path.read_text())
@@ -101,15 +112,27 @@ def _keep_first_seen(cfg, days):
         seen = {}
     for day, b in days.items():
         key = day.isoformat()
-        first = seen.get(key)
-        if first is None:
-            seen[key] = {"t_max": b.t_max, "precis": b.precis, "icon": b.icon}
-            continue
-        if first.get("t_max") is None and b.t_max is not None:
-            first["t_max"] = b.t_max
-        b.t_max = first.get("t_max") if first.get("t_max") is not None else b.t_max
-        b.precis = first.get("precis") or b.precis
-        b.icon = first.get("icon") or b.icon
+        held = seen.get(key) or {}
+        if "locked" not in held:
+            held = {}  # cached before 2 Dec 2026: possibly a week-old guess
+        if held.get("locked"):
+            if held.get("t_max") is None and b.t_max is not None:
+                held["t_max"] = b.t_max
+        elif b.t_max is None:
+            # An issue without the day's max is an afternoon issue, whose
+            # précis describes the evening: keep what the last full issue said.
+            held = {
+                "t_max": held.get("t_max"),
+                "precis": held.get("precis") or b.precis,
+                "icon": held.get("icon") or b.icon,
+                "locked": day <= today,
+            }
+        else:
+            held = {"t_max": b.t_max, "precis": b.precis, "icon": b.icon, "locked": day <= today}
+        seen[key] = held
+        b.t_max = held["t_max"] if held.get("t_max") is not None else b.t_max
+        b.precis = held.get("precis") or b.precis
+        b.icon = held.get("icon") or b.icon
     keep = sorted(seen)[-10:]  # a week and a bit
     try:
         path.write_text(json.dumps({k: seen[k] for k in keep}))

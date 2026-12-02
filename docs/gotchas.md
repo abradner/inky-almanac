@@ -199,8 +199,10 @@ observations, about 5 for radar, hourly-ish for forecasts and warnings).
 
 **BOM's town forecast drops today's minimum after the morning**, and the
 afternoon issue can drop the max and swap the précis. Anchor only the end it
-gives (`anchor.py`), and keep the first-seen max, précis and icon per day
-(`bom_precis._keep_first_seen`) so the poster doesn't change mid-afternoon.
+gives (`anchor.py`), and hold the max, précis and icon from the first issue
+on the day itself (`bom_precis._keep_first_seen`) so the poster doesn't change
+mid-afternoon. Don't hold them from before that: a max first seen a week out
+is a long-range guess, and holding it left the poster 5° low (2 Dec 2026).
 
 **Radar product numbers.** `IDR714` is the Sydney (Terrey Hills) 64 km view
 at 0.25 km per pixel (rings at 80/160/240 px are 20/40/60 km); `IDR713` is
