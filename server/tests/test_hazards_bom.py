@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -289,3 +290,27 @@ def test_request_path_never_touches_the_network(tmp_path, monkeypatch):
     info = app.frame_info(datetime(2026, 11, 10, 9, 1, tzinfo=SYD))
     assert info["size"] > 0  # renders from (empty) caches...
     assert calls == [], f"...without fetching: {calls}"
+
+
+def test_bom_days_ahead_follow_each_new_issue_until_the_day_arrives(tmp_path):
+    # 2 Dec 2026: a max first seen days out (30) was held after BOM moved it
+    # to 35, and the poster's chart was anchored several degrees low.
+    c = cfg(tmp_path)
+    early = bom.load_bom_days(c, now=0, get_text=lambda u: PRECIS)
+    assert early[date(2026, 11, 11)].t_max == 29
+    revised = PRECIS.replace(">29<", ">34<").replace("Shower or two. Possible storm.", "Mostly sunny.")
+    later = bom.load_bom_days(c, now=10**6, get_text=lambda u: revised)
+    assert later[date(2026, 11, 11)].t_max == 34 and later[date(2026, 11, 11)].precis == "Mostly sunny"
+    assert later[date(2026, 11, 10)].t_max == 27  # today stays as first seen today
+
+
+def test_bom_holds_a_day_from_its_own_morning_issue(tmp_path):
+    c = cfg(tmp_path)
+    bom.load_bom_days(c, now=0, get_text=lambda u: PRECIS)  # 11 Nov first seen a day out: 29
+    # The next morning's issue: 11 Nov is now its first period, with a new max.
+    next_morning = re.sub(r' <forecast-period index="0".*?</forecast-period>\n', "", PRECIS, flags=re.S).replace(">29<", ">31<")
+    assert bom.load_bom_days(c, now=10**6, get_text=lambda u: next_morning)[date(2026, 11, 11)].t_max == 31
+    # Its afternoon issue moves the max and swaps the précis: the morning's stay.
+    afternoon = next_morning.replace(">31<", ">25<").replace("Shower or two. Possible storm.", "Clearing.")
+    held = bom.load_bom_days(c, now=2 * 10**6, get_text=lambda u: afternoon)[date(2026, 11, 11)]
+    assert held.t_max == 31 and held.precis == "Shower or two. Possible storm"
