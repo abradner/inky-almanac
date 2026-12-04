@@ -613,3 +613,31 @@ def test_wrap_narrows_only_the_first_line_for_a_prefix():
     indented = R.wrap(d, text, f, width, 3, first_indent=indent)
     assert " ".join(indented) == text  # re-broken, not cut short with an ellipsis
     assert d.textlength(indented[0], font=f) <= width - indent
+
+
+def test_a_rain_label_keeps_off_the_temperature_line():
+    # 4 Dec 2026: the wettest hour was the now hour, and the label nudged off
+    # the marker landed on the line where a southerly dropped it.
+    temps = {13: 40, 14: 38, 15: 38, 16: 37, 17: 30, 18: 33, 19: 33, 20: 31, 21: 29, "rest": 30}
+    probs = {12: 20, 13: 40, 14: 50, 15: 60, 16: 69, 17: 55, 18: 45, 19: 30, 20: 10, "rest": 0}
+    _, rec = chart_with(probs, temps, now_hour=16)
+    pts = rec.marks["line"]
+    for text, box in rec.marks["labels"]:
+        if text.endswith("%"):
+            assert not R._on_line(box, pts), f"{text} sits on the temperature line"
+
+
+def test_on_line_sees_a_crossing_and_misses_a_clear_box():
+    pts = [(0, 50), (100, 0)]
+    assert R._on_line((40, 20, 60, 35), pts)  # the line passes y 30..20 here
+    assert not R._on_line((40, 60, 60, 70), pts)  # positive control: well below
+
+
+@pytest.mark.parametrize("map_mode", [False, True])
+def test_the_hero_shrinks_its_fact_rather_than_cut_a_word(cfg, map_mode):
+    # 4 Dec 2026: "at Observatory Hill" beside a two-digit temperature
+    # printed "Observat…" at 18 px.
+    _, layout = render_preset("southerly", cfg, map_mode)
+    hero = texts(layout, "hero.fact")
+    assert hero and not any(t.endswith("…") for t in hero), hero
+    assert "Observatory" in " ".join(hero)
