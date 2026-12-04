@@ -483,8 +483,13 @@ def _hero(d, coming, x, y):
     avail = SIDE_W - HERO_ICON - 4 - col_w - 8
     if coming.facts:
         top = coming.facts[0]
-        vf = CB(18 if top.score >= 50 else 16)
-        values = wrap(d, glue_units(top.value), vf, avail, 3)
+        # The largest size whose words each fit the column: a long word
+        # ("Observatory", 4 Dec 2026) cut to "Observat…" says nothing.
+        for size in ((18, 16, 14, 12) if top.score >= 50 else (16, 14, 12)):
+            vf = CB(size)
+            values = wrap(d, glue_units(top.value), vf, avail, 3)
+            if not any(v.endswith("…") for v in values):
+                break
         small = top.label.lower() + (" · " + top.sub if top.sub else "")
         notes = wrap(d, glue_units(small), C(12), avail, 2)
         ink = top.ink
@@ -598,18 +603,23 @@ def _hourly_chart(d, fc, x, y, width, height, now):
         avoid += [(nx - 2, y, nx + 3, base), (nx - 6, y, nx + 7, y + 8)]
     d.marks["labels"] = placed = []
 
-    def place(i, text, fnt, yy):
+    line = d.marks["line"] = [(cx(i), ty(t)) for i, t in enumerate(temps)]
+
+    def place(i, text, fnt, yy, off_line=False):
         def box_at(px):
             return d.textbbox((px, yy), text, font=fnt, anchor="ms", stroke_width=2)
 
+        def blocked(b):
+            return any(_overlap(b, o) for o in avoid) or (off_line and _on_line(b, line))
+
         home = _clamp_x(d, cx(i), text, fnt, x, width)
-        if not any(_overlap(box_at(home), o) for o in avoid):
+        if not blocked(box_at(home)):
             return home, False
         for shift in (0.5, 1.0):
             for sign in (1, -1):  # whichever side is free
                 px = home + sign * shift * step
                 b = box_at(px)
-                if b[0] >= x and b[2] <= x + width + 1 and not any(_overlap(b, o) for o in avoid):
+                if b[0] >= x and b[2] <= x + width + 1 and not blocked(b):
                     return px, True
         return None, True
 
@@ -639,7 +649,13 @@ def _hourly_chart(d, fc, x, y, width, height, now):
         text = f"{p}%"
         inside = base - bar_top(p) >= 14  # white inside the bar's top, else blue above it
         yy = bar_top(p) + 10 if inside else bar_top(p) - 3
-        px, moved = place(i, text, CB(10), yy)
+        # Off the temperature line too: drawn over it, the label hid the
+        # line's sharpest drop under the now-marker (4 Dec 2026).
+        # A preference, not a reason to drop the label: where no spot is
+        # off the line, place it as before.
+        px, moved = place(i, text, CB(10), yy, off_line=True)
+        if px is None:
+            px, moved = place(i, text, CB(10), yy)
         if px is None:
             continue
         keep(text, CB(10), px, yy)
@@ -651,6 +667,20 @@ def _hourly_chart(d, fc, x, y, width, height, now):
             d.text((px, yy), text, font=CB(10), fill=BLUE, anchor="ms", stroke_width=2, stroke_fill=WHITE)
     for t, px, yy, ink in extremes:
         d.text((px, yy), t, font=CB(13), fill=ink, anchor="ms", stroke_width=2, stroke_fill=WHITE)
+
+
+def _on_line(box, points, pad=2):
+    """Whether the 4 px temperature line passes through `box`."""
+    x0, y0, x1, y1 = box
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        lo, hi = max(x0, ax), min(x1, bx)
+        if lo > hi:
+            continue
+        for xx in (lo, hi, *range(int(lo) + 1, int(hi) + 1)):
+            yy = ay + (by - ay) * ((xx - ax) / (bx - ax) if bx != ax else 0)
+            if y0 - pad <= yy <= y1 + pad:
+                return True
+    return False
 
 
 def _overlap(a, b):

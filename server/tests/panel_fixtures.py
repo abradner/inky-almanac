@@ -267,7 +267,8 @@ def observations(s):
     if not s.get("observed"):
         return None
     now = now_of(s)
-    change = observed.Southerly("Kurnell", now - timedelta(minutes=20), 315.0, 190.0, 7.5, 63.0)
+    # The longest leading station BOM names, as the poster shortens it.
+    change = observed.Southerly(observed.short_name("Sydney - Observatory Hill"), now - timedelta(minutes=20), 315.0, 190.0, 7.5, 63.0)
     return observed.Observed("Horsley Park", "Horsley Park AWS", now - timedelta(minutes=1), since9_mm=1.4,
                              last_hr_mm=0.2, southerly_coast=change if s["observed"] == "coast" else None,
                              southerly_here=change if s["observed"] == "here" else None, source="BOM")

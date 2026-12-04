@@ -140,7 +140,14 @@ def southerly(log, now):
     rise = max(gusts) - base.gust if base.gust is not None and gusts else None
     if not ((drop is not None and drop >= TEMP_DROP_C) or (rise is not None and rise >= GUST_RISE_KMH)):
         return None
-    return Southerly(last.name, first.at, base.wind_dir, first.wind_dir, drop, max(gusts) if gusts else None)
+    return Southerly(short_name(last.name), first.at, base.wind_dir, first.wind_dir, drop, max(gusts) if gusts else None)
+
+
+def short_name(name):
+    """A station's name as the poster says it: BOM's "Sydney - Observatory
+    Hill" is "Observatory Hill" (the long form overflowed the hero, 4 Dec
+    2026). Names without the " - " stay as they are."""
+    return name.rsplit(" - ", 1)[-1].strip() or name
 
 
 def summarise(logs, now):

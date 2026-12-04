@@ -468,3 +468,12 @@ def test_inputs_carry_the_observed_southerly():
     assert (i.southerly_seen, i.southerly_station, i.southerly_gust) == ("coast", "Kurnell", 62.0)
     here = observed.Observed("Horsley Park", "x", AT, southerly_here=sth, southerly_coast=sth)
     assert facts.inputs_for(forecast(s), now, now.date(), False, here).southerly_seen == "here"
+
+
+def test_a_southerly_station_is_named_the_short_way():
+    from almanac.observed import short_name
+    assert short_name("Sydney - Observatory Hill") == "Observatory Hill"
+    assert short_name("Kurnell") == "Kurnell"
+    long = "Sydney - Observatory Hill"
+    got = observed.southerly([nw(-20, name=long), s_(-10, name=long)], AT)
+    assert got.station == "Observatory Hill"  # what the hero prints after "at"
