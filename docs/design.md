@@ -433,6 +433,23 @@ the poster when it breaks.
   products, RFS/SES **Advice** (demoted after a live SES storm advice proved
   not worth a redraw), Total Fire Ban, fire danger and air quality. Only
   specific hazards feed the alert id, trigger fast redraws or bring a map.
+- **Home outside a BOM warning's area.** A BOM warning names whole forecast
+  districts ("parts of ... Metropolitan"); its XML has no polygon, and
+  HazardWatch doesn't carry BOM warnings. Only the map shows which parts.
+  BOM's state-wide NSW map is a fixed Mercator template, so home is placed
+  on it (`bom_warnings.home_in_area`, fitted to 15 town dots, about 1.75 km
+  a pixel) and tested for warning colour. Outside, the warning becomes a
+  notice: a small "… · HOME OUTSIDE AREA" badge, no map, no fast redraw.
+  Any other map (a zoomed storm or flood map) can't place home and shows as
+  before. Seen 7 Dec 2026: a damaging-winds warning for exposed coast held
+  the panel on its map all morning, 12 km inland of the area.
+- **Dismissing a map (button D, `POST /dismiss`).** The photo comes back with
+  the warning as a badge. It holds while the BOM warnings covering home keep
+  their names, so BOM's routine reissues stay dismissed; a different
+  warning, or a reissue that newly takes in home, brings the map back, and
+  so does a second press. It lapses once no warning is in force. In map
+  mode the bottom row says "Dismiss" over a chevron pointing at button D
+  (x = 560), which costs the busiest warnings list its last two lines.
 - **The alert id** is a hash of the specific hazards' identities. BOM's
   identity includes the issue time, so a reissue with a moved storm is a
   change. The renderer re-reads the hazard feeds every 90 s; the frame polls

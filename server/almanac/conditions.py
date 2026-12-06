@@ -35,6 +35,7 @@ class Conditions:
     unavailable: list = field(default_factory=list)  # hazard sources with no usable data
     alert: str = ""  # identity of the specific hazards in force (hazards.alert_id)
     warning: MapImage = None  # the map of a warning in force, when there is one
+    warning_state: str = ""  # "shown", "dismissed" (button D) or "": set by the app
 
 
 def worst_daytime_aqi(hours, day, first_hour=6, last_hour=22):
@@ -62,8 +63,10 @@ def load(cfg, day, tomorrow, now=None, get_text=None, from_hour=None, providers=
         c.fire_rating, c.fire_ban = fd.rating, fd.ban
 
     c.hazards, c.unavailable = load_hazards(cfg, now, get_text, providers=p)
-    c.alert = hz.alert_id(c.hazards)
+    # The map first: a warning whose map leaves home out stops being
+    # specific, so it neither brings a map nor forces an immediate redraw.
     c.warning = p.warning_maps.warning_map(c.hazards, now) if p.warning_maps is not None else None
+    c.alert = hz.alert_id(c.hazards)
 
     aq = p.air_quality.air_quality(now) if p.air_quality is not None else None
     if aq:

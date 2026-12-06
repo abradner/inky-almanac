@@ -1,0 +1,182 @@
+"""Home inside or outside a warning's area (bom_warnings.home_in_area), and
+dismissing a warning map (button D, POST /dismiss)."""
+
+import io
+import json
+import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from PIL import Image, ImageDraw
+
+from almanac import conditions, hazards as hz
+from almanac.app import Almanac
+from almanac.config import Config
+from almanac.domain import MapImage
+from almanac.providers import bom_warnings as bw
+from almanac.providers import commons as photos, openmeteo as weather
+from almanac.render import D_BUTTON_X, badges_for, render
+from test_almanac import _serve, payload, vivid
+from test_warnings import page
+
+SYD = ZoneInfo("Australia/Sydney")
+CENTRAL = (-33.87, 151.21)  # central Sydney: under the Sydney dot, on the coast
+PENRITH = (-33.75, 150.69)  # 50 km inland
+YELLOW = (255, 220, 0)
+
+
+def state_map(dots=bw.TEMPLATE_DOTS, size=bw.STATE_MAP_SIZE, strip=True):
+    """A stand-in for BOM's state warning map (not BOM's own image): land,
+    sea east of x = 570, a warning strip along the coast near Sydney, and the
+    template's town dots drawn over it."""
+    img = Image.new("RGB", size, bw.LAND)
+    d = ImageDraw.Draw(img)
+    d.rectangle([570, 0, size[0], size[1]], fill=bw.SEA)
+    if strip:
+        d.rectangle([552, 380, 569, 470], fill=YELLOW)
+    for lat, lon in dots:
+        x, y = bw.map_xy(lat, lon)
+        d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=bw.TOWN_DOT)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_home_under_a_town_dot_in_the_strip_is_inside():
+    assert bw.home_in_area(state_map(), *CENTRAL) is True
+
+
+def test_home_inland_of_the_strip_is_outside():
+    assert bw.home_in_area(state_map(), *PENRITH) is False
+    assert bw.home_in_area(state_map(strip=False), *CENTRAL) is False  # positive control: no strip, not inside
+
+
+def test_home_just_past_the_margin_is_outside():
+    x, y = bw.map_xy(-33.80, 151.0)  # put home 2 + MARGIN_PX + 1 px west of the strip
+    lon = (552 - bw.MARGIN_PX - 3 - bw.LON_B) / bw.LON_A
+    assert bw.home_in_area(state_map(), -33.80, lon) is False
+    lon_in = (552 - bw.MARGIN_PX - bw.LON_B) / bw.LON_A
+    assert bw.home_in_area(state_map(), -33.80, lon_in) is True
+
+
+def test_another_map_cannot_place_home():
+    assert bw.home_in_area(state_map(size=(700, 700)), *CENTRAL) is None  # not the template's size
+    assert bw.home_in_area(state_map(dots=bw.TEMPLATE_DOTS[:1]), *CENTRAL) is None  # Broken Hill's dot missing
+    assert bw.home_in_area(b"not a png", *CENTRAL) is None
+
+
+def _hazard(name="Severe Weather Warning", stamp="07/04:34 EDT"):
+    return hz.Hazard("weather", "watch", name, None, "BOM", ident=f"BOM:{stamp} {name}",
+                     url="http://reg.bom.gov.au/products/IDN21037.shtml", titled=True)
+
+
+def test_a_warning_that_leaves_home_out_is_a_notice_not_a_map(tmp_path):
+    c = Config(cache_dir=tmp_path, latitude=PENRITH[0], longitude=PENRITH[1])
+    hs = [_hazard()]
+    assert bw.load_warning_map(c, hs, 1000, lambda u: page(state_map())) is None
+    assert hs[0].outside and not hs[0].specific
+    assert hz.alert_id(hs) == ""  # so no immediate redraw for it either
+    b = badges_for(conditions.Conditions(hazards=hs))
+    assert [x[0] for x in b] == ["SEVERE WEATHER WARNING · HOME OUTSIDE AREA"] and b[0].small
+
+
+def test_a_warning_that_covers_home_brings_its_map_with_a_key(tmp_path):
+    c = Config(cache_dir=tmp_path, latitude=CENTRAL[0], longitude=CENTRAL[1])
+    hs = [_hazard()]
+    w = bw.load_warning_map(c, hs, 1000, lambda u: page(state_map()))
+    assert w is not None and w.key == "Severe Weather Warning" and hs[0].specific
+
+
+def test_a_map_home_cannot_be_placed_on_still_shows(tmp_path):
+    c = Config(cache_dir=tmp_path, latitude=PENRITH[0], longitude=PENRITH[1])
+    hs = [_hazard()]
+    assert bw.load_warning_map(c, hs, 1000, lambda u: page(state_map(size=(700, 700)))) is not None
+
+
+# ------------------------------------------------------------------ dismissing
+
+
+def _cond(key="Severe Weather Warning", stamp="07/04:34 EDT"):
+    hs = [_hazard(key, stamp)]
+    w = MapImage(png=state_map(), title=key, issued="4:33 am", credit="Map: Bureau of Meteorology", key=key)
+    return conditions.Conditions(hazards=hs, alert=hz.alert_id(hs), warning=w)
+
+
+def _app(tmp_path, state):
+    # A fresh Conditions per call, as conditions.load gives the real app.
+    return Almanac(
+        Config(cache_dir=tmp_path),
+        weather_loader=lambda: weather.parse(payload(), datetime(2026, 12, 7, 9, tzinfo=SYD).timestamp()),
+        photo_loader=lambda d, s: photos.Photo("1", "P", "c", vivid()),
+        conditions_loader=lambda d, t, h: state["make"](),
+        bom_loader=lambda: {},
+    )
+
+
+NOW = datetime(2026, 12, 7, 9, 40, tzinfo=SYD)
+
+
+def test_dismissing_brings_the_photo_back_and_pressing_again_the_map(tmp_path, monkeypatch):
+    monkeypatch.setattr(Almanac, "_live", lambda self, now: True)
+    state = {"make": _cond}
+    app = _app(tmp_path, state)
+    shown = app.frame_info(NOW)
+    assert shown["warning_map"] == "shown"
+    assert app.toggle_dismiss(NOW) == "dismissed"
+    gone = app.frame_info(NOW)
+    assert gone["warning_map"] == "dismissed" and gone["hash"] != shown["hash"]
+    assert app.toggle_dismiss(NOW) == "shown"
+    assert app.frame_info(NOW)["hash"] == shown["hash"]
+
+
+def test_a_reissue_stays_dismissed_but_a_different_warning_shows(tmp_path, monkeypatch):
+    monkeypatch.setattr(Almanac, "_live", lambda self, now: True)
+    state = {"make": _cond}
+    app = _app(tmp_path, state)
+    app.toggle_dismiss(NOW)
+    state["make"] = lambda: _cond(stamp="07/10:40 EDT")  # BOM's next issue of the same warning
+    assert app.frame_info(NOW)["warning_map"] == "dismissed"
+    state["make"] = lambda: _cond(key="Severe Thunderstorm Warning")
+    assert app.frame_info(NOW)["warning_map"] == "shown"
+
+
+def test_a_dismissal_lapses_once_no_warning_is_in_force(tmp_path, monkeypatch):
+    monkeypatch.setattr(Almanac, "_live", lambda self, now: True)
+    state = {"make": _cond}
+    app = _app(tmp_path, state)
+    app.toggle_dismiss(NOW)
+    state["make"] = conditions.Conditions
+    app.frame_info(NOW)
+    assert app.dismissed_key() == ""
+    state["make"] = _cond  # the same warning, issued again another day
+    assert app.frame_info(NOW)["warning_map"] == "shown"
+
+
+def test_dismiss_with_no_warning_does_nothing(tmp_path):
+    app = _app(tmp_path, {"make": conditions.Conditions})
+    assert app.toggle_dismiss(NOW) == "" and app.dismissed_key() == ""
+
+
+def test_post_dismiss_toggles(tmp_path):
+    srv, base = _serve(_app(tmp_path, {"make": _cond}))
+    try:
+        def post():
+            req = urllib.request.Request(base + "/dismiss", data=b"", method="POST")
+            return json.load(urllib.request.urlopen(req))
+        assert post() == {"warning_map": "dismissed"}
+        assert post() == {"warning_map": "shown"}
+    finally:
+        srv.shutdown()
+
+
+def test_map_mode_points_dismiss_at_button_d(tmp_path):
+    layout = {}
+    render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
+           photo=photos.Photo("1", "P", "c", vivid()), cfg=Config(cache_dir=tmp_path), cond=_cond(), layout=layout)
+    x0, y0, x1, y1 = layout["boxes"]["dismiss"]
+    assert abs((x0 + x1) / 2 - D_BUTTON_X) <= 1 and y1 >= 476  # centred over D, down to the bottom edge
+    photo_layout = {}
+    render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
+           photo=photos.Photo("1", "P", "c", vivid()), cfg=Config(cache_dir=tmp_path),
+           cond=conditions.Conditions(), layout=photo_layout)
+    assert "dismiss" not in photo_layout["boxes"]  # nothing to dismiss, no marker

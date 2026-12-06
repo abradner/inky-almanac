@@ -144,6 +144,20 @@ def draw_photo(canvas, photo):
         d.rectangle([box[0] - 3, box[1] - 3, box[2] + 2, box[3] + 2], outline=BLACK, width=2)
 
 
+# The frame's buttons sit under the screen's bottom edge, evenly spaced: D
+# is the fourth of five (800 / 5 * 3.5). Checked on the panel on 7 Dec 2026:
+# directly under the "O" of the map-mode source stamp, which is x = 562.
+D_BUTTON_X = 560
+DISMISS_H = 22  # the "Dismiss" marker's row, chevron included
+
+
+def draw_dismiss(d, x=D_BUTTON_X):
+    """"Dismiss" over a chevron pointing down at button D (map mode)."""
+    d.section = "dismiss"
+    d.text((x, H - 21), "Dismiss", font=CB(11), fill=BLACK, anchor="mt")
+    d.line([(x - 5, H - 7), (x, H - 2), (x + 5, H - 7)], fill=BLACK, width=2)
+
+
 def draw_warning_map(canvas, warning):
     """A warning's threat-area map (domain.MapImage) in place of the photo: fitted whole
     (it is a map, so no cropping), each of BOM's map colours given a fixed
@@ -315,11 +329,13 @@ def draw_side(canvas, day_fc, *, now, poster_day, is_tomorrow, forecast, photo, 
                            observed=observed)
     sun_h = SUN_ROW_H + 6 if day_fc is not None else 0
     chart_min = CHART_MIN + 8 if day_fc is not None else 0
-    kept = _fit_caption(lines, y + chart_min + sun_h)
+    # In map mode the bottom row points at button D, which dismisses the map.
+    floor = H - 6 - (DISMISS_H if warning else 0)
+    kept = _fit_caption(lines, y + chart_min + sun_h, floor)
     if warning and sun_h and len(kept) < len(lines):
         sun_h = 0  # in map mode the warnings outrank sunrise times
-        kept = _fit_caption(lines, y + chart_min)
-    cap_top = H - 6 - sum(f.size + 3 for _, f, _ in kept) - 4  # the caption's rule
+        kept = _fit_caption(lines, y + chart_min, floor)
+    cap_top = floor - sum(f.size + 3 for _, f, _ in kept) - 4  # the caption's rule
     bottom = cap_top - 5
     if sun_h:
         bottom -= sun_h
@@ -330,6 +346,8 @@ def draw_side(canvas, day_fc, *, now, poster_day, is_tomorrow, forecast, photo, 
         _hourly_chart(d, day_fc, x, y + 8, SIDE_W, chart_h, now=None if is_tomorrow else now)
     d.section = "caption"
     _draw_caption(d, kept, x, cap_top)
+    if warning:
+        draw_dismiss(d)
     return {"boxes": d.boxes, "texts": d.texts, "marks": d.marks, "caption_top": cap_top, "chart_h": chart_h, "sun_row": bool(sun_h),
             "facts": coming.facts if coming else [], "caption_lines": len(kept), "caption_wanted": len(lines)}
 
@@ -754,11 +772,13 @@ def _caption_lines(d, photo, *, now, forecast, cfg, poster_day=None, warning=Non
     return lines
 
 
-def _fit_caption(lines, y_min):
-    """Bottom-aligned; drop lines from the end of the warnings list (never
-    the stamp) rather than overlap the panel above y_min."""
+def _fit_caption(lines, y_min, floor=None):
+    """Bottom-aligned on `floor` (default: the panel's bottom margin); drop
+    lines from the end of the warnings list (never the stamp) rather than
+    overlap the panel above y_min."""
     lines = list(lines)
-    while len(lines) > 2 and H - 6 - sum(f.size + 3 for _, f, _ in lines) - 4 < y_min + 4:
+    floor = H - 6 if floor is None else floor
+    while len(lines) > 2 and floor - sum(f.size + 3 for _, f, _ in lines) - 4 < y_min + 4:
         del lines[-2]
     return lines
 
@@ -778,7 +798,7 @@ _LEVEL_WORDS = {"emergency": "emergency warning", "watch": "watch and act", "adv
 def list_text(h):
     """Sentence-case line for the text panel: "Storm advice: Western Sydney"."""
     if h.titled:
-        return h.where + (f": {h.detail}" if h.detail else "")
+        return h.where + (f": {h.detail}" if h.detail else "") + (" (home outside the area)" if h.outside else "")
     where = h.where if h.km in (None, 0) else f"{h.where} ({h.km:.0f} km)"
     return f"{h.kind.capitalize()} {_LEVEL_WORDS[h.level]}: {where}"
 
@@ -820,8 +840,8 @@ MAX_BADGES = 4
 
 
 def hazard_text(h):
-    if h.titled:
-        return h.where.upper()  # e.g. "SEVERE THUNDERSTORM WARNING"
+    if h.titled:  # e.g. "SEVERE THUNDERSTORM WARNING"
+        return h.where.upper() + (" · HOME OUTSIDE AREA" if h.outside else "")
     where = h.where if h.km in (None, 0) else f"{h.where} {h.km:.0f} km"
     return f"{h.kind.upper()} · {_AWS_WORDS[h.level]} · {where}"
 

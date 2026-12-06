@@ -220,6 +220,7 @@ class MapImage:
     area: str = ""
     issued: str = ""
     credit: str = ""
+    key: str = ""  # what dismissing this map is for (bom_warnings.warning_key)
 
 
 # ------------------------------------------------------------------ rain radar

@@ -41,6 +41,9 @@ class Hazard:
     # rather than an incident at a place: `where` is its name, it has no
     # distance, and the Australian Warning System's colours don't apply.
     titled: bool = False
+    # A titled warning whose map leaves home out (bom_warnings.home_in_area):
+    # shown as a notice that says so, never as a map.
+    outside: bool = False
 
     @property
     def rank(self):
