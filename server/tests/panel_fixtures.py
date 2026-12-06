@@ -241,7 +241,7 @@ def conds(s):
     ban and a feed outage, so the caption has to drop lines."""
     if s["mapMode"]:
         w = MapImage(png=map_png(), title="Severe Thunderstorm Warning", area="Sydney Metropolitan and Hawkesbury",
-             issued="5:38 pm", credit="Map: Bureau of Meteorology")
+             issued="5:38 pm", credit="Map: Bureau of Meteorology", captioned=True)
         hs = [
             hz.Hazard("storm", "watch", w.title, None, "BOM", ident="BOM:storm", detail=w.area, titled=True),
             hz.Hazard("fire", "emergency", "Lane Cove National Park", 6, "RFS", ident="RFS:1"),

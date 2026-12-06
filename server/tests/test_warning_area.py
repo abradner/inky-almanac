@@ -98,7 +98,8 @@ def test_a_map_home_cannot_be_placed_on_still_shows(tmp_path):
 
 def _cond(key="Severe Weather Warning", stamp="07/04:34 EDT"):
     hs = [_hazard(key, stamp)]
-    w = MapImage(png=state_map(), title=key, issued="4:33 am", credit="Map: Bureau of Meteorology", key=key)
+    w = MapImage(png=state_map(), title=key, issued="4:33 am", credit="Map: Bureau of Meteorology", key=key,
+                 captioned=True)
     return conditions.Conditions(hazards=hs, alert=hz.alert_id(hs), warning=w)
 
 
@@ -174,9 +175,44 @@ def test_map_mode_points_dismiss_at_button_d(tmp_path):
     render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
            photo=photos.Photo("1", "P", "c", vivid()), cfg=Config(cache_dir=tmp_path), cond=_cond(), layout=layout)
     x0, y0, x1, y1 = layout["boxes"]["dismiss"]
-    assert abs((x0 + x1) / 2 - D_BUTTON_X) <= 1 and y1 >= 476  # centred over D, down to the bottom edge
+    assert x0 < D_BUTTON_X < x1 and x1 - D_BUTTON_X <= 7 and y1 >= 474  # the chevron, last, sits over D
     photo_layout = {}
     render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
            photo=photos.Photo("1", "P", "c", vivid()), cfg=Config(cache_dir=tmp_path),
            cond=conditions.Conditions(), layout=photo_layout)
     assert "dismiss" not in photo_layout["boxes"]  # nothing to dismiss, no marker
+
+
+def test_map_mode_keeps_the_rain_chart_on_the_busiest_warning_day(tmp_path):
+    from panel_fixtures import render_preset
+    from almanac.render import CHART_MIN_MAP
+
+    for name in ("worstMap", "worstPhoto"):
+        _, layout = render_preset(name, Config(cache_dir=tmp_path), True)
+        assert layout["chart_h"] >= CHART_MIN_MAP, f"{name}: chart squeezed to {layout['chart_h']} px"
+
+
+def test_map_mode_list_uses_short_place_names():
+    from almanac.render import list_text
+
+    h = hz.Hazard("fire", "emergency", "Lane Cove National Park", 6, "RFS", ident="RFS:1")
+    assert list_text(h) == "Fire emergency: Lane Cove NP (6 km)"
+
+
+def test_bom_maps_lose_the_redundant_issue_line_but_an_illustrative_one_keeps_its_credit(tmp_path):
+    from dataclasses import replace
+
+    def caption(cond):
+        layout = {}
+        render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
+               photo=photos.Photo("1", "P", "c", vivid()), cfg=Config(cache_dir=tmp_path), cond=cond, layout=layout)
+        return [t for s, t, _ in layout["texts"] if s == "caption"]
+
+    c = _cond()
+    c.warning = replace(c.warning, area="parts of Metropolitan and Illawarra Forecast Districts.")
+    lines = caption(c)
+    assert not any("Issued" in t or "Map: Bureau" in t for t in lines)
+    assert "parts of Metropolitan and Illawarra" in lines
+    c2 = _cond()
+    c2.warning = replace(c2.warning, credit="Illustrative map", captioned=False)
+    assert any("Illustrative map" in t for t in caption(c2))

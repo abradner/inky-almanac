@@ -262,7 +262,7 @@ def test_map_mode_widens_the_text_panel_and_lists_warnings(tmp_path):
            photo=photos.Photo("1", "P", "c", vivid()), cfg=cfg(tmp_path), cond=cond)
     assert R.SIDE_X < 500 + 16  # the map is narrower than a photo, the text panel wider
     lines = [t for t, _ in R.warning_lines(cond, w)]
-    assert lines == ["• Fire watch and act: Lane Cove (6 km)", "Also: Total fire ban"]
+    assert lines == ["• Fire watch and act: Lane Cove (6 km)", "Also: Fire ban"]
     render(now=now, poster_day=now.date(), is_tomorrow=False, forecast=None,
            photo=photos.Photo("1", "P", "c", vivid()), cfg=cfg(tmp_path), cond=conditions.Conditions())
     assert R.SIDE_X == 500 + 16  # a photo poster resets the layout

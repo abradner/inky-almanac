@@ -217,7 +217,7 @@ def load_warning_map(cfg, hazards, now, get_text):
             hazards[hazards.index(h)] = replace(h, specific=False, outside=True)
             continue
         return MapImage(png=png, title=h.where, area=h.detail, issued=data.get("issued") or "", credit=MAP_CREDIT,
-                        key=warning_key(hazards))
+                        key=warning_key(hazards), captioned=True)
     return None
 
 

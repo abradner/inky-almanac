@@ -77,7 +77,7 @@ def readme_posters(out, cfg):
                    detail="Sydney Metropolitan", titled=True)
     hazards = [storm, flood, watch]
     warning = MapImage(png=map_png(label=False), title=storm.where, area=storm.detail, issued="12:40 pm",
-                       credit="Illustrative map")
+                       credit="Illustrative map", captioned=False)
     posters = {
         "day": _render("afternoon", cfg, photo, conds(preset("afternoon"))),
         "evening": _render("night", cfg, photo, conds(preset("night"))),
@@ -101,7 +101,7 @@ def extremes(out, cfg, photo, map_png):
     from panel_fixtures import conds, preset
 
     hot_map = conds(preset("worstPhoto", True))
-    hot_map.warning = replace(hot_map.warning, png=map_png(label=False), credit="Illustrative map")
+    hot_map.warning = replace(hot_map.warning, png=map_png(label=False), credit="Illustrative map", captioned=False)
     posters = {
         "extreme-hot": _render("worstPhoto", cfg, photo, conds(preset("worstPhoto"))),
         "extreme-hot-map": _render("worstPhoto", cfg, None, hot_map, map_mode=True),

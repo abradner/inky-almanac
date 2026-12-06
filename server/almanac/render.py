@@ -148,14 +148,14 @@ def draw_photo(canvas, photo):
 # is the fourth of five (800 / 5 * 3.5). Checked on the panel on 7 Dec 2026:
 # directly under the "O" of the map-mode source stamp, which is x = 562.
 D_BUTTON_X = 560
-DISMISS_H = 22  # the "Dismiss" marker's row, chevron included
+DISMISS_H = 14  # the "Dismiss ⌄" row
 
 
 def draw_dismiss(d, x=D_BUTTON_X):
-    """"Dismiss" over a chevron pointing down at button D (map mode)."""
+    """"Dismiss ⌄" on one line, the chevron right over button D (map mode)."""
     d.section = "dismiss"
-    d.text((x, H - 21), "Dismiss", font=CB(11), fill=BLACK, anchor="mt")
-    d.line([(x - 5, H - 7), (x, H - 2), (x + 5, H - 7)], fill=BLACK, width=2)
+    d.text((x - 9, H - 3), "Dismiss", font=CB(11), fill=BLACK, anchor="rs")
+    d.line([(x - 5, H - 9), (x, H - 4), (x + 5, H - 9)], fill=BLACK, width=2)
 
 
 def draw_warning_map(canvas, warning):
@@ -292,6 +292,10 @@ def _clock(dt):
 
 
 CHART_MIN, CHART_MAX = 48, 130
+# On a warning day the rain chart matters more than the tail of the warnings
+# list: in map mode the caption gives up lines before the chart goes below
+# this.
+CHART_MIN_MAP = 64
 SUN_ROW_H = 32
 
 
@@ -328,7 +332,7 @@ def draw_side(canvas, day_fc, *, now, poster_day, is_tomorrow, forecast, photo, 
     lines = _caption_lines(d, photo, now=now, forecast=forecast, cfg=cfg, poster_day=poster_day, warning=warning, cond=cond,
                            observed=observed)
     sun_h = SUN_ROW_H + 6 if day_fc is not None else 0
-    chart_min = CHART_MIN + 8 if day_fc is not None else 0
+    chart_min = (CHART_MIN_MAP if warning else CHART_MIN) + 8 if day_fc is not None else 0
     # In map mode the bottom row points at button D, which dismisses the map.
     floor = H - 6 - (DISMISS_H if warning else 0)
     kept = _fit_caption(lines, y + chart_min + sun_h, floor)
@@ -744,10 +748,16 @@ def _caption_lines(d, photo, *, now, forecast, cfg, poster_day=None, warning=Non
     if warning:
         for t in wrap(d, warning.title, CB(15), SIDE_W, 2):
             lines.append((t, CB(15), RED))
-        for t in wrap(d, warning.area or "", C(13), SIDE_W, 2):
+        # BOM's suffix adds nothing a district list doesn't already say.
+        area = re.sub(r"\s+(forecast|fire weather) districts?\.?$", "", warning.area or "", flags=re.I).rstrip(".")
+        for t in wrap(d, area, C(13), SIDE_W, 2):
             lines.append((t, C(13), BLACK))
-        credit = ("Issued " + warning.issued + " · " if warning.issued else "") + warning.credit
-        lines.append((fit_text(d, credit, C(12), SIDE_W), C(12), BLACK))
+        # A map that prints its own issue time and source in its header
+        # (the stamp below credits the source too) doesn't need a line
+        # saying so again: it would cost the chart its height.
+        if not warning.captioned:
+            credit = ("Issued " + warning.issued + " · " if warning.issued else "") + warning.credit
+            lines.append((fit_text(d, credit, C(12), SIDE_W), C(12), BLACK))
         for text, ink in warning_lines(cond, warning):
             for t in wrap(d, text, C(13), SIDE_W, 2):
                 lines.append((t, C(13), ink))
@@ -792,14 +802,23 @@ def _draw_caption(d, lines, x, rule_y):
 
 
 
-_LEVEL_WORDS = {"emergency": "emergency warning", "watch": "watch and act", "advice": "advice"}
+_LEVEL_WORDS = {"emergency": "emergency", "watch": "watch and act", "advice": "advice"}
+# Short forms for the map-mode list, where a wrapped line costs the rain
+# chart its height. Only ones a reader in NSW knows on sight.
+_SHORT = ((" National Park", " NP"), (" State Forest", " SF"), (" State Conservation Area", " SCA"))
+
+
+def _short(text):
+    for long, short in _SHORT:
+        text = text.replace(long, short)
+    return text
 
 
 def list_text(h):
     """Sentence-case line for the text panel: "Storm advice: Western Sydney"."""
     if h.titled:
         return h.where + (f": {h.detail}" if h.detail else "") + (" (home outside the area)" if h.outside else "")
-    where = h.where if h.km in (None, 0) else f"{h.where} ({h.km:.0f} km)"
+    where = _short(h.where) if h.km in (None, 0) else f"{_short(h.where)} ({h.km:.0f} km)"
     return f"{h.kind.capitalize()} {_LEVEL_WORDS[h.level]}: {where}"
 
 
@@ -814,7 +833,7 @@ def warning_lines(cond, warning):
             out.append(("• " + list_text(h), RED if h.level == "emergency" else BLACK))
     broad = [list_text(h) for h in (cond.hazards or []) if not h.specific]
     if cond.fire_ban:
-        broad.insert(0, "Total fire ban")
+        broad.insert(0, "Fire ban")
     if cond.unavailable:
         broad.append("no live data: " + ", ".join(cond.unavailable))
     if broad:

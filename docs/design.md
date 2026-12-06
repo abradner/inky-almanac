@@ -448,8 +448,16 @@ the poster when it breaks.
   their names, so BOM's routine reissues stay dismissed; a different
   warning, or a reissue that newly takes in home, brings the map back, and
   so does a second press. It lapses once no warning is in force. In map
-  mode the bottom row says "Dismiss" over a chevron pointing at button D
-  (x = 560), which costs the busiest warnings list its last two lines.
+  mode the bottom row says "Dismiss ⌄", the chevron right over button D
+  (x = 560).
+- **The rain chart outranks the warnings list in map mode.** On a warning
+  day the chart is what says when the rain comes, so it keeps at least
+  `CHART_MIN_MAP` (64 px) and the caption gives up lines first. To make that
+  rare, map mode drops what it repeats: the "Issued … · Map: Bureau of
+  Meteorology" line (BOM's maps print both in their header, and the stamp
+  credits BOM), BOM's "Forecast Districts" suffix, and long place names
+  ("National Park" is "NP"). The busiest fixture went from a 52 px chart to
+  69 px with every warning line kept.
 - **The alert id** is a hash of the specific hazards' identities. BOM's
   identity includes the issue time, so a reissue with a moved storm is a
   change. The renderer re-reads the hazard feeds every 90 s; the frame polls
