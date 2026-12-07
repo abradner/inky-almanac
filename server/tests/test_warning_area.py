@@ -175,7 +175,7 @@ def test_map_mode_points_dismiss_at_button_d(tmp_path):
     render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
            photo=photos.Photo("1", "P", "c", vivid()), cfg=Config(cache_dir=tmp_path), cond=_cond(), layout=layout)
     x0, y0, x1, y1 = layout["boxes"]["dismiss"]
-    assert x0 < D_BUTTON_X < x1 and x1 - D_BUTTON_X <= 7 and y1 >= 474  # the chevron, last, sits over D
+    assert x0 < D_BUTTON_X < x1 and x1 - D_BUTTON_X <= 10 and y1 >= 474  # the chevron, last, sits over D
     photo_layout = {}
     render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
            photo=photos.Photo("1", "P", "c", vivid()), cfg=Config(cache_dir=tmp_path),
@@ -216,3 +216,30 @@ def test_bom_maps_lose_the_redundant_issue_line_but_an_illustrative_one_keeps_it
     c2 = _cond()
     c2.warning = replace(c2.warning, credit="Illustrative map", captioned=False)
     assert any("Illustrative map" in t for t in caption(c2))
+
+
+def _keys(layout):
+    return sorted(k for k in layout["boxes"] if k.startswith("key."))
+
+
+def test_button_keys_follow_the_picture(tmp_path):
+    from almanac.render import BUTTON_X
+
+    def poster(cond, **kw):
+        layout = {}
+        render(now=NOW, poster_day=NOW.date(), is_tomorrow=False, forecast=None,
+               photo=photos.Photo("1", "P", "c", vivid()), cfg=kw.pop("cfg", Config(cache_dir=tmp_path)), cond=cond,
+               layout=layout, **kw)
+        return layout
+
+    photo = poster(conditions.Conditions())
+    assert _keys(photo) == ["key.A", "key.B", "key.C"]
+    for b in ("A", "B", "C"):
+        x0, _, x1, y1 = photo["boxes"]["key." + b]
+        assert x0 < BUTTON_X[b] < x1 and y1 >= 474  # the chevron sits over its button, at the bottom edge
+    mapped = poster(_cond())
+    assert _keys(mapped) == ["key.C"] and "dismiss" in mapped["boxes"]  # D's label is the panel's Dismiss row
+    radar = poster(conditions.Conditions(), radar=None)  # radar mode, waiting for a first frame
+    assert _keys(radar) == ["key.C"] and "dismiss" not in radar["boxes"]
+    no_radar = poster(conditions.Conditions(), cfg=Config(cache_dir=tmp_path, radar_provider=""))
+    assert _keys(no_radar) == ["key.A", "key.B"]  # no radar configured: C does nothing, so no label

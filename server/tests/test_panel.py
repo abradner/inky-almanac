@@ -42,6 +42,8 @@ def test_nothing_overflows(cfg, name, map_mode, still):
     boxes = layout["boxes"]
     assert {"header.day", "header.pair", "forecast", "hero", "hero.fact", "chart", "caption"} <= set(boxes)
     for section, (x0, y0, x1, y1) in boxes.items():
+        if section.startswith("key."):
+            continue  # the button keys sit over the picture by design
         assert x0 >= layout["photo_w"] + 4, f"{section} reaches into the picture"
         # The panel's rules run from side_x to side_x + side_w inclusive;
         # nothing may go past them (boxes are exclusive, hence the + 1).

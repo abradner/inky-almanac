@@ -144,18 +144,40 @@ def draw_photo(canvas, photo):
         d.rectangle([box[0] - 3, box[1] - 3, box[2] + 2, box[3] + 2], outline=BLACK, width=2)
 
 
-# The frame's buttons sit under the screen's bottom edge, evenly spaced: D
-# is the fourth of five (800 / 5 * 3.5). Checked on the panel on 7 Dec 2026:
+# The frame's buttons sit under the screen's bottom edge, evenly spaced, A
+# to E at 800 / 5 * (n + 0.5). Checked on the panel on 7 Dec 2026: D is
 # directly under the "O" of the map-mode source stamp, which is x = 562.
-D_BUTTON_X = 560
+BUTTON_X = {"A": 80, "B": 240, "C": 400, "D": 560, "E": 720}
+D_BUTTON_X = BUTTON_X["D"]
 DISMISS_H = 14  # the "Dismiss ⌄" row
 
 
+def draw_key(d, x, label):
+    """`label ⌄` with the chevron right over the button at x: black, outlined
+    in white so it reads over a photo, a map or the radar."""
+    d.text((x - 9, H - 3), label, font=CB(12), fill=BLACK, anchor="rs", stroke_width=2, stroke_fill=WHITE)
+    pts = [(x - 5, H - 10), (x, H - 5), (x + 5, H - 10)]
+    d.line(pts, fill=WHITE, width=6)
+    d.line(pts, fill=BLACK, width=2)
+
+
 def draw_dismiss(d, x=D_BUTTON_X):
-    """"Dismiss ⌄" on one line, the chevron right over button D (map mode)."""
+    """"Dismiss ⌄" over button D, in the text panel's bottom row (map mode)."""
     d.section = "dismiss"
-    d.text((x - 9, H - 3), "Dismiss", font=CB(11), fill=BLACK, anchor="rs")
-    d.line([(x - 5, H - 9), (x, H - 4), (x + 5, H - 9)], fill=BLACK, width=2)
+    draw_key(d, x, "Dismiss")
+
+
+def button_keys(picture, cfg):
+    """{button: label} over the picture: what each button does with this
+    picture up ("photo", "map" or "radar"). D's "Dismiss" lives in the text
+    panel (draw_dismiss); E (safe mode at power-on) gets none."""
+    radar = bool(getattr(cfg, "radar_provider", ""))
+    if picture == "radar":
+        return {"C": "Photo"}
+    keys = {} if picture == "map" else {"A": "Refresh", "B": "New photo"}
+    if radar:
+        keys["C"] = "Radar"
+    return keys
 
 
 def draw_warning_map(canvas, warning):
@@ -961,6 +983,11 @@ def render(*, now, poster_day, is_tomorrow, forecast, photo, cfg, cond=None, lay
     day_fc = forecast.day(poster_day) if forecast else None
     used = draw_side(canvas, day_fc, now=now, poster_day=poster_day, is_tomorrow=is_tomorrow, forecast=forecast, photo=photo, cfg=cfg,
               warning=warning, cond=cond, observed=observed)
+    d = Recorder(canvas)
+    for button, label in button_keys("radar" if radar is not False else "map" if warning else "photo", cfg).items():
+        d.section = "key." + button
+        draw_key(d, BUTTON_X[button], label)
+    used["boxes"].update(d.boxes)
     if layout is not None:
         layout.update(used, side=(SIDE_X, SIDE_W), photo_w=PHOTO_W)
     return canvas

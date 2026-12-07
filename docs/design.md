@@ -450,6 +450,13 @@ the poster when it breaks.
   so does a second press. It lapses once no warning is in force. In map
   mode the bottom row says "Dismiss ⌄", the chevron right over button D
   (x = 560).
+- **Button keys.** Each button that does something with the picture on
+  screen gets "label ⌄" over it at the bottom edge, black outlined in white
+  so it reads on a photo, a map or the radar (`render.button_keys`): A–C over
+  a photo, C over a warning map or the radar, D's "Dismiss" in the text
+  panel. No radar configured, no "Radar". A key bar or white band was
+  mocked up and rejected: drawn over a map it hit BOM's own legend and scale
+  bar, and a band cost the map or photo height.
 - **The rain chart outranks the warnings list in map mode.** On a warning
   day the chart is what says when the rain comes, so it keeps at least
   `CHART_MIN_MAP` (64 px) and the caption gives up lines first. To make that

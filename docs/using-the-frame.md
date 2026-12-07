@@ -77,6 +77,11 @@ replaces the poster with an error screen.
 | **D** | While a warning map is up: dismiss it, back to the photo with the warning as a badge. Press again to bring the map back. The map says "Dismiss" right above this button. |
 | **E**, held at power-on | Safe mode: the app doesn't start, so you can connect a computer. |
 
+Each button that does something with the picture on screen has a label just
+above it, outlined in white: "Refresh", "New photo" and "Radar" over a photo,
+"Radar" over a warning map (with "Dismiss" over D in the text panel), and
+"Photo" over the radar.
+
 Plugging the frame in, or resetting it, always redraws the poster straight away.
 
 ### Radar mode
