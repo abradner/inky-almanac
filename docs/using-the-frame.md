@@ -40,7 +40,9 @@ credits the photographer and licence.
 appear over the photo, coloured by the Australian Warning System:
 - **RFS fires** within 30 km;
 - **SES floods, storms and tsunami** covering your area;
-- **BOM warnings** for your district;
+- **BOM warnings** for your district. If the warning's map shows home
+  outside the warning area, the badge is small and says so ("HOME OUTSIDE
+  AREA"), and the photo stays;
 - a **Total Fire Ban**, a fire danger rating of **High** or above, and **air
   quality** on smoky days.
 
@@ -72,7 +74,13 @@ replaces the poster with an error screen.
 | **A** | Refresh now. |
 | **B** | A different photo for today. The status page's "Different photo" button does the same. |
 | **C** | Radar mode on or off (see below). The status page has a button for it too. |
+| **D** | While a warning map is up: dismiss it, back to the photo with the warning as a badge. Press again to bring the map back. The map says "Dismiss" right above this button. |
 | **E**, held at power-on | Safe mode: the app doesn't start, so you can connect a computer. |
+
+Each button that does something with the picture on screen has a label just
+above it, outlined in white: "Refresh", "New photo" and "Radar" over a photo,
+"Radar" over a warning map (with "Dismiss" over D in the text panel), and
+"Photo" over the radar.
 
 Plugging the frame in, or resetting it, always redraws the poster straight away.
 

@@ -456,12 +456,13 @@ def radar_toggle(state):
     return "normal" if state.get("mode") == "radar" else "radar"
 
 
-def cycle(state, force=False, shuffle=False, mode=None):
-    """Returns minutes to sleep. `mode` ("radar"/"normal"): button C."""
+def cycle(state, force=False, shuffle=False, mode=None, dismiss=False):
+    """Returns minutes to sleep. `mode` ("radar"/"normal"): button C.
+    `dismiss`: button D, hide the warning map in force (or show it again)."""
     inky_frame.led_busy.on()  # instant feedback: the frame is working
     dog = _watchdog()
     try:
-        log("fetch", "forced" if force else "", "shuffle" if shuffle else "", mode or "")
+        log("fetch", "forced" if force else "", "shuffle" if shuffle else "", mode or "", "dismiss" if dismiss else "")
         connect_wifi()
         sync_clock(state)
         if shuffle:
@@ -472,6 +473,12 @@ def cycle(state, force=False, shuffle=False, mode=None):
                 post("/mode?set=" + mode)
             except Exception as e:
                 log("mode change failed:", repr(e))
+            force = True
+        if dismiss:
+            try:  # an older server answers 404: then this is just a redraw
+                post("/dismiss")
+            except Exception as e:
+                log("dismiss failed:", repr(e))
             force = True
         info = get_json("/frame.json")
         changed = info["hash"] != state.get("hash")
@@ -597,7 +604,7 @@ def alert_redraw_due(state, new):
 
 
 def rest(minutes, state=None):
-    """Sleep `minutes`. Returns "a"/"b"/"c" if a button cut it short, or "alert"
+    """Sleep `minutes`. Returns "a"-"d" if a button cut it short, or "alert"
     if a new specific hazard warning appeared (USB power only: on battery the
     board is off until the RTC alarm)."""
     try:
@@ -619,7 +626,7 @@ def rest(minutes, state=None):
     # ticks subtraction, which stops seeing presses once ticks_ms wraps
     # (~12.4 days of uptime).
     deadline = time.ticks_add(time.ticks_ms(), minutes * 60000)
-    was = {"a": True, "b": True, "c": True}  # a press already held at entry doesn't count
+    was = {"a": True, "b": True, "c": True, "d": True}  # a press already held at entry doesn't count
     # No alert polling while cycles are failing: the retry backoff stands.
     poll = 0 if (state or {}).get("fail_count") else ((state or {}).get("alert_poll") or 0)
     next_poll = time.ticks_add(time.ticks_ms(), max(1, poll) * 60000)
@@ -631,7 +638,8 @@ def rest(minutes, state=None):
                 log("alert changed:", new or "(cleared)")
                 state["alert_drawn_at"] = time.time()
                 return "alert"
-        for name, button in (("a", inky_frame.button_a), ("b", inky_frame.button_b), ("c", inky_frame.button_c)):
+        for name, button in (("a", inky_frame.button_a), ("b", inky_frame.button_b), ("c", inky_frame.button_c),
+                             ("d", inky_frame.button_d)):
             down = button.raw()
             if down and not was[name]:
                 return name
@@ -649,7 +657,7 @@ def main():
     rtc_wake = inky_frame.woken_by_rtc()
     # A button press that woke the board (battery) counts as a press.
     press = "a" if inky_frame.button_a.read() else "b" if inky_frame.button_b.read() else (
-        "c" if inky_frame.button_c.read() else None)
+        "c" if inky_frame.button_c.read() else "d" if inky_frame.button_d.read() else None)
     # Plugged in or powered on (not a scheduled RTC wake): redraw even if the
     # poster is unchanged, so a power cycle visibly does something.
     force = press == "a" or (press is None and not rtc_wake) or bool(state.pop("force_next", False))
@@ -663,14 +671,18 @@ def main():
             restart_fresh(state, "daily fresh start after %d h" % (uptime_ms() // 3600000))
         if press:
             log("button", press)
-            {"a": inky_frame.button_a, "b": inky_frame.button_b, "c": inky_frame.button_c}[press].led_on()
+            {"a": inky_frame.button_a, "b": inky_frame.button_b, "c": inky_frame.button_c,
+             "d": inky_frame.button_d}[press].led_on()
         if press == "c":
             minutes = cycle(state, force=True, mode=radar_toggle(state))
+        elif press == "d":
+            minutes = cycle(state, force=True, dismiss=True)
         else:
             minutes = cycle(state, force=force, shuffle=press == "b")
         inky_frame.button_a.led_off()
         inky_frame.button_b.led_off()
         inky_frame.button_c.led_off()
+        inky_frame.button_d.led_off()
         try:
             save_state(state)
         except OSError as e:

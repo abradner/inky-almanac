@@ -6,6 +6,7 @@ GET  /preview.png  the same poster in the inks' real-world colours, for browsers
 GET  /alert.json   {id, [mode, min_gap_s]}: what the frame polls between wakes
 POST /shuffle      pick a different photo for the rest of today
 POST /mode?set=radar|normal   radar mode (button C; see radar.py)
+POST /dismiss      hide the warning map in force, or show it again (button D)
 GET  /             a small status page with the preview
 
 Add ?at=2026-11-10T21:30 to any GET to render for another moment (debugging).
@@ -82,6 +83,74 @@ class Almanac:
         self.radar_wanted = threading.Event()  # wakes the radar thread
         self.radar_fetched = threading.Event()  # set after each radar fetch attempt
 
+    # -- a dismissed warning map (button D) survives restarts
+    def _dismiss_path(self):
+        return self.cfg.cache_dir / "dismissed-warning.json"
+
+    def dismissed_key(self):
+        try:
+            return json.loads(self._dismiss_path().read_text()).get("key") or ""
+        except (OSError, ValueError, AttributeError):
+            return ""
+
+    def _set_dismissed(self, key):
+        """Save (or clear, with "") the dismissal. Raises OSError: a press
+        that didn't stick must not be reported as done."""
+        if key:
+            tmp = self._dismiss_path().with_suffix(".tmp")
+            tmp.write_text(json.dumps({"key": key}))
+            tmp.replace(self._dismiss_path())
+        else:
+            self._dismiss_path().unlink(missing_ok=True)
+
+    def _forget_dismissal(self, now, why):
+        if not self._live(now):
+            return  # a ?at= render never changes state
+        try:
+            self._set_dismissed("")
+        except OSError as e:
+            print(f"dismissal not cleared ({why}): {e!r}", flush=True)
+
+    def apply_dismissal(self, cond, now):
+        """Hide a dismissed warning map (in place): the photo comes back, and
+        the warning shows as a badge over it. Returns "shown", "dismissed",
+        or "" when there is no warning map. A dismissal holds while the
+        warnings covering home stay the same (bom_warnings.warning_key) and
+        lapses once none is in force, so the next one always shows."""
+        warning = getattr(cond, "warning", None)
+        held = self.dismissed_key()
+        if warning is None:
+            # All clear only on usable BOM data: during a feed outage the
+            # warning just isn't visible, and must come back still dismissed.
+            if held and "BOM" not in (cond.unavailable or []) and not any(
+                    h.specific and h.source == "BOM" for h in cond.hazards):
+                self._forget_dismissal(now, "no warning in force")
+            return ""
+        if held and held == warning.key:
+            cond.warning = None
+            return "dismissed"
+        if held:
+            # A different set of warnings: this dismissal is over. Kept, it
+            # would silently hide the map again once the set changed back.
+            self._forget_dismissal(now, "different warnings")
+        return "shown"
+
+    def toggle_dismiss(self, now):
+        """Button D: dismiss the warning map in force, or bring a dismissed
+        one back. Returns the new state ("dismissed", "shown" or "")."""
+        day, is_tomorrow = schedule.poster_day(now, self.cfg.tomorrow_from_hour)
+        cond = self.conditions(day, is_tomorrow, now)
+        warning = getattr(cond, "warning", None)
+        if warning is None:
+            return ""
+        state = "shown" if self.dismissed_key() == warning.key else "dismissed"
+        self._set_dismissed(warning.key if state == "dismissed" else "")
+        with self._lock:
+            self._cache.clear()
+        for callback in self.on_change:
+            callback()
+        return state
+
     # -- shuffle state survives restarts, resets each day
     def _shuffle_path(self):
         return self.cfg.cache_dir / "shuffle.json"
@@ -153,7 +222,9 @@ class Almanac:
         # The alert is part of the key: a warning issued mid-hour (or an
         # urgent fact about the coming hour) must make a new poster now, not
         # at the next slot.
-        key = (schedule.slot(now), day, shuffle, alert)
+        # The dismissal is part of the key too: a render that read the
+        # conditions before a D press must not be served after it.
+        key = (schedule.slot(now), day, shuffle, alert, getattr(cond, "warning_state", ""))
         with self._lock:
             hit = self._cache.get(key)
             if hit:
@@ -172,6 +243,7 @@ class Almanac:
                 "conditions": cond,
                 "alert": alert,
                 "mode": radar_mod.NORMAL if view is None else radar_mod.RADAR,
+                "warning_map": getattr(cond, "warning_state", ""),
                 "day": day.isoformat(),
                 "tomorrow": is_tomorrow,
                 "rendered_at": time.time(),
@@ -213,6 +285,8 @@ class Almanac:
         under the warning rules (a first alert or a clear redraws at once;
         any other change at most every 10 minutes, or min_gap_s)."""
         cond = self.conditions(day, is_tomorrow, now)
+        if cond is not None:
+            cond.warning_state = self.apply_dismissal(cond, now)
         view = self.radar_view(now, cond)
         parts = [cond.alert if cond else "", self._fact_alert(now, day, is_tomorrow, forecast, obs),
                  view.alert if view else ""]
@@ -341,6 +415,7 @@ class Almanac:
             "alert": p["alert"],
             "alert_poll_minutes": ALERT_POLL_MINUTES,
             "mode": p["mode"],
+            "warning_map": p.get("warning_map", ""),
             "server_time": now.isoformat(timespec="seconds"),
         }
         code = self.ota_manifest()
@@ -421,7 +496,7 @@ def make_handler(app):
 
         def do_POST(self):
             url = urlparse(self.path)
-            if url.path in ("/shuffle", "/mode"):
+            if url.path in ("/shuffle", "/mode", "/dismiss"):
                 origin = self.headers.get("Origin")
                 if origin and urlparse(origin).netloc != self.headers.get("Host"):
                     return self._json({"error": "cross-origin"}, HTTPStatus.FORBIDDEN)
@@ -439,6 +514,15 @@ def make_handler(app):
                 if "text/html" in self.headers.get("Accept", ""):
                     return self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": "/"})
                 return self._json({"mode": mode})
+            if url.path == "/dismiss":
+                try:
+                    state = app.toggle_dismiss(app.now())
+                except Exception as e:
+                    self.log_error("dismiss failed: %r", e)
+                    return self._json({"error": "dismiss failed"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+                if "text/html" in self.headers.get("Accept", ""):
+                    return self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": "/"})
+                return self._json({"warning_map": state})
             if url.path == "/shuffle":
                 try:
                     n = app.shuffle(app.now())
@@ -463,6 +547,8 @@ th{{text-align:left;padding-right:1em}}</style>
 <form method=post action=/shuffle><button>Different photo</button></form>
 <form method=post action="/mode?set={"normal" if info.get("mode") == "radar" else "radar"}"><button>{
 "Back to the photo" if info.get("mode") == "radar" else "Radar mode"}</button></form>
+{"" if not info.get("warning_map") else '<form method=post action=/dismiss><button>' + (
+"Show the warning map" if info["warning_map"] == "dismissed" else "Dismiss the warning map") + "</button></form>"}
 <p>The frame picks up a change at its next wake (or press A on the frame).</p>"""
 
 

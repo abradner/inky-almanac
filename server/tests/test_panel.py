@@ -42,16 +42,18 @@ def test_nothing_overflows(cfg, name, map_mode, still):
     boxes = layout["boxes"]
     assert {"header.day", "header.pair", "forecast", "hero", "hero.fact", "chart", "caption"} <= set(boxes)
     for section, (x0, y0, x1, y1) in boxes.items():
+        if section.startswith("key."):
+            continue  # the button keys sit over the picture by design
         assert x0 >= layout["photo_w"] + 4, f"{section} reaches into the picture"
         # The panel's rules run from side_x to side_x + side_w inclusive;
         # nothing may go past them (boxes are exclusive, hence the + 1).
         assert x1 <= side_x + side_w + 1, f"{section} is {x1 - side_x - side_w - 1:.0f} px too wide"
         assert y0 >= 0 and y1 <= R.H, f"{section} is off the poster"
-        if section != "caption":
+        if section not in ("caption", "dismiss"):  # the Dismiss marker sits under the caption
             assert y1 <= layout["caption_top"], f"{section} runs {y1 - layout['caption_top']:.0f} px into the caption"
     assert not overlap(boxes["header.day"], boxes["header.pair"]), "day name runs into the icon/temperatures"
     # Top to bottom, each band ends before the next begins.
-    bands = [("header.day", "header.pair"), ("forecast",), ("hero", "hero.fact"), ("facts",), ("chart",), ("sun",), ("caption",)]
+    bands = [("header.day", "header.pair"), ("forecast",), ("hero", "hero.fact"), ("facts",), ("chart",), ("sun",), ("caption",), ("dismiss",)]
     present = [[boxes[k] for k in band if k in boxes] for band in bands]
     present = [b for b in present if b]
     for upper, lower in zip(present, present[1:]):
@@ -80,7 +82,9 @@ def test_hail_leads_the_worst_photo(cfg):
 def test_map_mode_gives_up_the_sun_row_before_any_warning(cfg):
     _, layout = render_preset("worstMap", cfg)
     assert not layout["sun_row"] and "sun" not in layout["boxes"]
-    assert layout["caption_lines"] == layout["caption_wanted"]
+    # The Dismiss marker's row costs the worst case the last two lines of
+    # its warnings list; the title, area, issue line and stamp always stay.
+    assert layout["caption_wanted"] - layout["caption_lines"] <= 2
     _, photo_layout = render_preset("worstPhoto", cfg)
     assert photo_layout["sun_row"] and "sun" in photo_layout["boxes"]
 

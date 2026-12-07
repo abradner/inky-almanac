@@ -144,6 +144,42 @@ def draw_photo(canvas, photo):
         d.rectangle([box[0] - 3, box[1] - 3, box[2] + 2, box[3] + 2], outline=BLACK, width=2)
 
 
+# The frame's buttons sit under the screen's bottom edge, evenly spaced, A
+# to E at 800 / 5 * (n + 0.5). Checked on the panel on 7 Dec 2026: D is
+# directly under the "O" of the map-mode source stamp, which is x = 562.
+BUTTON_X = {"A": 80, "B": 240, "C": 400, "D": 560, "E": 720}
+D_BUTTON_X = BUTTON_X["D"]
+DISMISS_H = 14  # the "Dismiss ⌄" row
+
+
+def draw_key(d, x, label):
+    """`label ⌄` with the chevron right over the button at x: black, outlined
+    in white so it reads over a photo, a map or the radar."""
+    d.text((x - 9, H - 3), label, font=CB(12), fill=BLACK, anchor="rs", stroke_width=2, stroke_fill=WHITE)
+    pts = [(x - 5, H - 10), (x, H - 5), (x + 5, H - 10)]
+    d.line(pts, fill=WHITE, width=6)
+    d.line(pts, fill=BLACK, width=2)
+
+
+def draw_dismiss(d, x=D_BUTTON_X):
+    """"Dismiss ⌄" over button D, in the text panel's bottom row (map mode)."""
+    d.section = "dismiss"
+    draw_key(d, x, "Dismiss")
+
+
+def button_keys(picture, cfg):
+    """{button: label} over the picture: what each button does with this
+    picture up ("photo", "map" or "radar"). D's "Dismiss" lives in the text
+    panel (draw_dismiss); E (safe mode at power-on) gets none."""
+    radar = bool(getattr(cfg, "radar_provider", ""))
+    if picture == "radar":
+        return {"C": "Photo"}
+    keys = {} if picture == "map" else {"A": "Refresh", "B": "New photo"}
+    if radar:
+        keys["C"] = "Radar"
+    return keys
+
+
 def draw_warning_map(canvas, warning):
     """A warning's threat-area map (domain.MapImage) in place of the photo: fitted whole
     (it is a map, so no cropping), each of BOM's map colours given a fixed
@@ -278,6 +314,10 @@ def _clock(dt):
 
 
 CHART_MIN, CHART_MAX = 48, 130
+# On a warning day the rain chart matters more than the tail of the warnings
+# list: in map mode the caption gives up lines before the chart goes below
+# this.
+CHART_MIN_MAP = 64
 SUN_ROW_H = 32
 
 
@@ -314,12 +354,14 @@ def draw_side(canvas, day_fc, *, now, poster_day, is_tomorrow, forecast, photo, 
     lines = _caption_lines(d, photo, now=now, forecast=forecast, cfg=cfg, poster_day=poster_day, warning=warning, cond=cond,
                            observed=observed)
     sun_h = SUN_ROW_H + 6 if day_fc is not None else 0
-    chart_min = CHART_MIN + 8 if day_fc is not None else 0
-    kept = _fit_caption(lines, y + chart_min + sun_h)
+    chart_min = (CHART_MIN_MAP if warning else CHART_MIN) + 8 if day_fc is not None else 0
+    # In map mode the bottom row points at button D, which dismisses the map.
+    floor = H - 6 - (DISMISS_H if warning else 0)
+    kept = _fit_caption(lines, y + chart_min + sun_h, floor)
     if warning and sun_h and len(kept) < len(lines):
         sun_h = 0  # in map mode the warnings outrank sunrise times
-        kept = _fit_caption(lines, y + chart_min)
-    cap_top = H - 6 - sum(f.size + 3 for _, f, _ in kept) - 4  # the caption's rule
+        kept = _fit_caption(lines, y + chart_min, floor)
+    cap_top = floor - sum(f.size + 3 for _, f, _ in kept) - 4  # the caption's rule
     bottom = cap_top - 5
     if sun_h:
         bottom -= sun_h
@@ -330,6 +372,8 @@ def draw_side(canvas, day_fc, *, now, poster_day, is_tomorrow, forecast, photo, 
         _hourly_chart(d, day_fc, x, y + 8, SIDE_W, chart_h, now=None if is_tomorrow else now)
     d.section = "caption"
     _draw_caption(d, kept, x, cap_top)
+    if warning:
+        draw_dismiss(d)
     return {"boxes": d.boxes, "texts": d.texts, "marks": d.marks, "caption_top": cap_top, "chart_h": chart_h, "sun_row": bool(sun_h),
             "facts": coming.facts if coming else [], "caption_lines": len(kept), "caption_wanted": len(lines)}
 
@@ -726,10 +770,16 @@ def _caption_lines(d, photo, *, now, forecast, cfg, poster_day=None, warning=Non
     if warning:
         for t in wrap(d, warning.title, CB(15), SIDE_W, 2):
             lines.append((t, CB(15), RED))
-        for t in wrap(d, warning.area or "", C(13), SIDE_W, 2):
+        # BOM's suffix adds nothing a district list doesn't already say.
+        area = re.sub(r"\s+(forecast|fire weather) districts?\.?$", "", warning.area or "", flags=re.I).rstrip(".")
+        for t in wrap(d, area, C(13), SIDE_W, 2):
             lines.append((t, C(13), BLACK))
-        credit = ("Issued " + warning.issued + " · " if warning.issued else "") + warning.credit
-        lines.append((fit_text(d, credit, C(12), SIDE_W), C(12), BLACK))
+        # A map that prints its own issue time and source in its header
+        # (the stamp below credits the source too) doesn't need a line
+        # saying so again: it would cost the chart its height.
+        if not warning.captioned:
+            credit = ("Issued " + warning.issued + " · " if warning.issued else "") + warning.credit
+            lines.append((fit_text(d, credit, C(12), SIDE_W), C(12), BLACK))
         for text, ink in warning_lines(cond, warning):
             for t in wrap(d, text, C(13), SIDE_W, 2):
                 lines.append((t, C(13), ink))
@@ -754,11 +804,13 @@ def _caption_lines(d, photo, *, now, forecast, cfg, poster_day=None, warning=Non
     return lines
 
 
-def _fit_caption(lines, y_min):
-    """Bottom-aligned; drop lines from the end of the warnings list (never
-    the stamp) rather than overlap the panel above y_min."""
+def _fit_caption(lines, y_min, floor=None):
+    """Bottom-aligned on `floor` (default: the panel's bottom margin); drop
+    lines from the end of the warnings list (never the stamp) rather than
+    overlap the panel above y_min."""
     lines = list(lines)
-    while len(lines) > 2 and H - 6 - sum(f.size + 3 for _, f, _ in lines) - 4 < y_min + 4:
+    floor = H - 6 if floor is None else floor
+    while len(lines) > 2 and floor - sum(f.size + 3 for _, f, _ in lines) - 4 < y_min + 4:
         del lines[-2]
     return lines
 
@@ -772,14 +824,23 @@ def _draw_caption(d, lines, x, rule_y):
 
 
 
-_LEVEL_WORDS = {"emergency": "emergency warning", "watch": "watch and act", "advice": "advice"}
+_LEVEL_WORDS = {"emergency": "emergency", "watch": "watch and act", "advice": "advice"}
+# Short forms for the map-mode list, where a wrapped line costs the rain
+# chart its height. Only ones a reader in NSW knows on sight.
+_SHORT = ((" National Park", " NP"), (" State Forest", " SF"), (" State Conservation Area", " SCA"))
+
+
+def _short(text):
+    for long, short in _SHORT:
+        text = text.replace(long, short)
+    return text
 
 
 def list_text(h):
     """Sentence-case line for the text panel: "Storm advice: Western Sydney"."""
     if h.titled:
-        return h.where + (f": {h.detail}" if h.detail else "")
-    where = h.where if h.km in (None, 0) else f"{h.where} ({h.km:.0f} km)"
+        return h.where + (f": {h.detail}" if h.detail else "") + (" (home outside the area)" if h.outside else "")
+    where = _short(h.where) if h.km in (None, 0) else f"{_short(h.where)} ({h.km:.0f} km)"
     return f"{h.kind.capitalize()} {_LEVEL_WORDS[h.level]}: {where}"
 
 
@@ -794,7 +855,7 @@ def warning_lines(cond, warning):
             out.append(("• " + list_text(h), RED if h.level == "emergency" else BLACK))
     broad = [list_text(h) for h in (cond.hazards or []) if not h.specific]
     if cond.fire_ban:
-        broad.insert(0, "Total fire ban")
+        broad.insert(0, "Fire ban")
     if cond.unavailable:
         broad.append("no live data: " + ", ".join(cond.unavailable))
     if broad:
@@ -820,8 +881,8 @@ MAX_BADGES = 4
 
 
 def hazard_text(h):
-    if h.titled:
-        return h.where.upper()  # e.g. "SEVERE THUNDERSTORM WARNING"
+    if h.titled:  # e.g. "SEVERE THUNDERSTORM WARNING"
+        return h.where.upper() + (" · HOME OUTSIDE AREA" if h.outside else "")
     where = h.where if h.km in (None, 0) else f"{h.where} {h.km:.0f} km"
     return f"{h.kind.upper()} · {_AWS_WORDS[h.level]} · {where}"
 
@@ -922,6 +983,11 @@ def render(*, now, poster_day, is_tomorrow, forecast, photo, cfg, cond=None, lay
     day_fc = forecast.day(poster_day) if forecast else None
     used = draw_side(canvas, day_fc, now=now, poster_day=poster_day, is_tomorrow=is_tomorrow, forecast=forecast, photo=photo, cfg=cfg,
               warning=warning, cond=cond, observed=observed)
+    d = Recorder(canvas)
+    for button, label in button_keys("radar" if radar is not False else "map" if warning else "photo", cfg).items():
+        d.section = "key." + button
+        draw_key(d, BUTTON_X[button], label)
+    used["boxes"].update(d.boxes)
     if layout is not None:
         layout.update(used, side=(SIDE_X, SIDE_W), photo_w=PHOTO_W)
     return canvas

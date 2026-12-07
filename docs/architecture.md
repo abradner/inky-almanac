@@ -42,6 +42,7 @@ Two rules hold everything together:
 | `GET /ota/almanac_frame.py` | the frame, when `code` is newer | the signed release (404 if none) |
 | `POST /mode?set=radar\|normal` | button C, status page | enters or leaves radar mode (409 if no radar provider); waits up to 20 s for a first radar frame |
 | `POST /shuffle` | button B, status page | a different photo for the rest of the day |
+| `POST /dismiss` | button D, status page | hides the warning map in force (the photo comes back, the warning as a badge), or shows a dismissed one again |
 | `GET /preview.png` | a browser | the poster in estimated ink colours |
 | `GET /` | a browser | status page: preview, `frame_info`, conditions, when the frame last checked in, the two buttons |
 | `GET /healthz` | docker, deploy script | `ok` |
@@ -152,7 +153,7 @@ import `almanac_frame` and call `run()`.
    but a scheduled RTC wake (plugging in, a reset, A) forces a redraw, as
    does `force_next` left by an OTA install or a fresh-heap restart.
 3. `cycle()`: busy LED on, a 5-minute one-shot watchdog timer, join Wi-Fi
-   (two tries), sync the clock daily, POST `/shuffle` or `/mode` for B or C,
+   (two tries), sync the clock daily, POST `/shuffle`, `/mode` or `/dismiss` for B, C or D,
    GET `/frame.json`, and if the hash changed (or forced) download the PNG
    to the SD card (size-capped) and draw it. A draw commits any OTA trial;
    then `maybe_update` may install a newer signed release and reset.
