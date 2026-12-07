@@ -94,15 +94,22 @@ class Almanac:
             return ""
 
     def _set_dismissed(self, key):
+        """Save (or clear, with "") the dismissal. Raises OSError: a press
+        that didn't stick must not be reported as done."""
+        if key:
+            tmp = self._dismiss_path().with_suffix(".tmp")
+            tmp.write_text(json.dumps({"key": key}))
+            tmp.replace(self._dismiss_path())
+        else:
+            self._dismiss_path().unlink(missing_ok=True)
+
+    def _forget_dismissal(self, now, why):
+        if not self._live(now):
+            return  # a ?at= render never changes state
         try:
-            if key:
-                tmp = self._dismiss_path().with_suffix(".tmp")
-                tmp.write_text(json.dumps({"key": key}))
-                tmp.replace(self._dismiss_path())
-            else:
-                self._dismiss_path().unlink(missing_ok=True)
+            self._set_dismissed("")
         except OSError as e:
-            print(f"dismiss state not saved: {e!r}", flush=True)
+            print(f"dismissal not cleared ({why}): {e!r}", flush=True)
 
     def apply_dismissal(self, cond, now):
         """Hide a dismissed warning map (in place): the photo comes back, and
@@ -113,12 +120,19 @@ class Almanac:
         warning = getattr(cond, "warning", None)
         held = self.dismissed_key()
         if warning is None:
-            if held and self._live(now) and not any(h.specific and h.source == "BOM" for h in cond.hazards):
-                self._set_dismissed("")
+            # All clear only on usable BOM data: during a feed outage the
+            # warning just isn't visible, and must come back still dismissed.
+            if held and "BOM" not in (cond.unavailable or []) and not any(
+                    h.specific and h.source == "BOM" for h in cond.hazards):
+                self._forget_dismissal(now, "no warning in force")
             return ""
         if held and held == warning.key:
             cond.warning = None
             return "dismissed"
+        if held:
+            # A different set of warnings: this dismissal is over. Kept, it
+            # would silently hide the map again once the set changed back.
+            self._forget_dismissal(now, "different warnings")
         return "shown"
 
     def toggle_dismiss(self, now):
@@ -208,7 +222,9 @@ class Almanac:
         # The alert is part of the key: a warning issued mid-hour (or an
         # urgent fact about the coming hour) must make a new poster now, not
         # at the next slot.
-        key = (schedule.slot(now), day, shuffle, alert)
+        # The dismissal is part of the key too: a render that read the
+        # conditions before a D press must not be served after it.
+        key = (schedule.slot(now), day, shuffle, alert, getattr(cond, "warning_state", ""))
         with self._lock:
             hit = self._cache.get(key)
             if hit:

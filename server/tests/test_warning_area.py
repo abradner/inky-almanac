@@ -3,7 +3,9 @@ dismissing a warning map (button D, POST /dismiss)."""
 
 import io
 import json
+import urllib.error
 import urllib.request
+from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -243,3 +245,75 @@ def test_button_keys_follow_the_picture(tmp_path):
     assert _keys(radar) == ["key.C"] and "dismiss" not in radar["boxes"]
     no_radar = poster(conditions.Conditions(), cfg=Config(cache_dir=tmp_path, radar_provider=""))
     assert _keys(no_radar) == ["key.A", "key.B"]  # no radar configured: C does nothing, so no label
+
+
+# ------------------------------------------------------------------ review fixes (PR #22)
+
+
+def test_every_warning_is_classified_before_the_key(tmp_path):
+    # The detailed storm map (not the template) is shown; the state-wide
+    # warning behind it leaves home out, so it must not be in the key.
+    c = Config(cache_dir=tmp_path, latitude=PENRITH[0], longitude=PENRITH[1])
+    storm = hz.Hazard("storm", "watch", "Detailed Severe Thunderstorm Warning", None, "BOM", ident="BOM:s",
+                      url="http://reg.bom.gov.au/products/IDN21035.shtml", titled=True)
+    hs = [storm, _hazard()]
+    pages = {"IDN21035": page(state_map(size=(700, 700))), "IDN21037": page(state_map())}
+    w = bw.load_warning_map(c, hs, 1000, lambda u: pages[u.rsplit("/", 1)[1][:8]])
+    assert w.title == "Detailed Severe Thunderstorm Warning"
+    assert w.key == "Detailed Severe Thunderstorm Warning" and hs[1].outside
+
+
+def test_a_bom_outage_keeps_the_dismissal(tmp_path, monkeypatch):
+    monkeypatch.setattr(Almanac, "_live", lambda self, now: True)
+    state = {"make": _cond}
+    app = _app(tmp_path, state)
+    app.toggle_dismiss(NOW)
+    state["make"] = lambda: conditions.Conditions(unavailable=["BOM"])
+    app.frame_info(NOW)
+    assert app.dismissed_key() == "Severe Weather Warning"
+    state["make"] = _cond
+    assert app.frame_info(NOW)["warning_map"] == "dismissed"
+
+
+def test_a_changed_set_of_warnings_ends_the_dismissal(tmp_path, monkeypatch):
+    monkeypatch.setattr(Almanac, "_live", lambda self, now: True)
+
+    def both():
+        c = _cond(key="Severe Weather Warning")
+        c.hazards.append(_hazard("Severe Thunderstorm Warning"))
+        c.alert = hz.alert_id(c.hazards)
+        c.warning = replace(c.warning, key="Severe Thunderstorm Warning|Severe Weather Warning")
+        return c
+
+    state = {"make": _cond}
+    app = _app(tmp_path, state)
+    app.toggle_dismiss(NOW)
+    state["make"] = both
+    assert app.frame_info(NOW)["warning_map"] == "shown"
+    state["make"] = _cond  # the storm warning ends; the wind warning is still there
+    assert app.frame_info(NOW)["warning_map"] == "shown"  # not silently dismissed again
+
+
+def test_a_dismissal_that_cannot_be_saved_is_an_error(tmp_path):
+    app = _app(tmp_path, {"make": _cond})
+    app._dismiss_path().with_suffix(".tmp").mkdir()  # the write fails: a directory is in the way
+    srv, base = _serve(app)
+    try:
+        req = urllib.request.Request(base + "/dismiss", data=b"", method="POST")
+        try:
+            urllib.request.urlopen(req)
+            assert False, "expected a 500"
+        except urllib.error.HTTPError as e:
+            assert e.code == 500
+    finally:
+        srv.shutdown()
+
+
+def test_the_poster_cache_tells_a_dismissed_map_from_a_shown_one(tmp_path, monkeypatch):
+    # A render that read the conditions before a D press is cached under
+    # the old state, so it can't be served after the press.
+    monkeypatch.setattr(Almanac, "_live", lambda self, now: True)
+    app = _app(tmp_path, {"make": _cond})
+    shown = app.poster(NOW)["hash"]
+    app._set_dismissed("Severe Weather Warning")  # no cache clear: as if mid-render
+    assert app.poster(NOW)["hash"] != shown

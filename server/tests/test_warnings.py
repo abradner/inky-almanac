@@ -91,7 +91,9 @@ def test_detailed_storm_warning_map_is_preferred_and_cached(tmp_path):
     hs = list(reversed(bom_warnings.bom_hazards(RSS, c.bom_warning_areas, c.bom_warning_ignore)))  # detailed one last
     w = bom_warnings.load_warning_map(c, hs, 1000, get_text)
     assert w.title == "Detailed Severe Thunderstorm Warning" and w.issued == "5:13 pm"
-    assert fetched == ["http://reg.bom.gov.au/products/IDN21035.shtml"]
+    # Every specific warning's map is read (to place home on it), the
+    # detailed storm's first; the detailed one is the map shown.
+    assert fetched == ["http://reg.bom.gov.au/products/IDN21035.shtml", "http://reg.bom.gov.au/products/IDN21033.shtml"]
 
     def offline(url):
         raise OSError("cache only")

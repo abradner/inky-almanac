@@ -191,9 +191,14 @@ class BomWarnings(CachedHazardFeed):
 
 
 def load_warning_map(cfg, hazards, now, get_text):
-    """The map of the most specific BOM warning in force, if its page has one."""
+    """The map of the most specific BOM warning in force, if its page has one.
+
+    Every candidate is classified first (its map fetched, home placed on
+    it), so a warning whose map leaves home out is demoted before the
+    dismissal key is built, whichever warning's map is shown."""
     candidates = [h for h in hazards if h.source == "BOM" and h.specific and h.url]
     candidates.sort(key=lambda h: (0 if DETAILED_STORM in h.url else 1, h.rank))
+    maps = []
     for h in candidates:
         # Keyed by this issue of the warning, not just its page: BOM reuses
         # product pages (IDN21035) across events, and an old storm track
@@ -216,9 +221,12 @@ def load_warning_map(cfg, hazards, now, get_text):
             # (Hazards are frozen: swap this one in the caller's list.)
             hazards[hazards.index(h)] = replace(h, specific=False, outside=True)
             continue
-        return MapImage(png=png, title=h.where, area=h.detail, issued=data.get("issued") or "", credit=MAP_CREDIT,
-                        key=warning_key(hazards), captioned=True)
-    return None
+        maps.append((h, png, data.get("issued") or ""))
+    if not maps:
+        return None
+    h, png, issued = maps[0]
+    return MapImage(png=png, title=h.where, area=h.detail, issued=issued, credit=MAP_CREDIT,
+                    key=warning_key(hazards), captioned=True)
 
 
 def warning_key(hazards):
