@@ -113,8 +113,14 @@ container). The defaults live in `server/almanac/config.py`.
 | `ALMANAC_HIGH_LEADS_FROM` | 9 (before this hour the header leads with the overnight low) |
 | `ALMANAC_BOM_TOWN` | Sydney (a town name from BOM's IDN11060 forecast product) |
 | `ALMANAC_HAZARD_RADIUS_KM` | 30 |
-| `ALMANAC_BOM_AREAS`, `ALMANAC_BOM_IGNORE` | which BOM warning titles count (comma separated)|
+| `ALMANAC_BOM_AREAS`, `ALMANAC_BOM_IGNORE` | which BOM warning titles count (comma separated); the ignore words are empty by default, the categories below do that job |
 | `ALMANAC_BOM_PRODUCTS` | BOM products that always count, whatever areas their title names (default `IDN21035`, the detailed severe thunderstorm warning for Sydney). The default areas include "Sydney area", the wording of BOM's detailed severe thunderstorm warning |
+| `ALMANAC_WARNING_CATEGORIES` | how a warning's title (BOM) or event (SES) gets its category: `word=category` pairs, first match wins (default in `config.py`: thunderstorm, severe weather, flood, fire, heat, strong wind, coastal waters, closed water, marine wind, surf, sheep graziers, tsunami, ...) |
+| `ALMANAC_WARNING_INCLUDE` | categories that count whatever area they name (default none) |
+| `ALMANAC_WARNING_EXCLUDE` | categories that never count, wherever they are; wins over include (default `closed water,coastal waters,marine wind,surf,sheep graziers`) |
+| `ALMANAC_BOM_SPECIFIC`, `ALMANAC_BOM_ADVICE`, `ALMANAC_BOM_DROP` | BOM title words for a specific warning (redraws at once, may bring a map), an advice-level notice, and a dropped one (final, cancellation) |
+| `ALMANAC_BOM_MAP_FIRST` | BOM products whose map shows first (default `IDN21035`, the detailed storm track) |
+| `ALMANAC_SES_SKIP_AGENCIES` | HazardWatch agencies skipped because their own feed covers them (default `NSWRFS`) |
 | `ALMANAC_FIRE_DISTRICT` | Greater Sydney Region (empty turns the fire badge off) |
 | `ALMANAC_USB_DEVICE` | empty (USB mode off) |
 | `ALMANAC_FORECAST`, `ALMANAC_OUTLOOK`, `ALMANAC_OBSERVATIONS` | openmeteo, bom, bom (which provider supplies each kind of data; `none` turns a kind off) |

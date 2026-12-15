@@ -2,6 +2,7 @@
 reacting to a warning mid-hour."""
 
 import base64
+from dataclasses import replace
 import io
 import json
 import urllib.request
@@ -53,7 +54,7 @@ def cfg(tmp_path):
 
 def test_bom_warnings_are_classified_specific_or_broad():
     c = Config()
-    got = {h.where: h for h in bom_warnings.bom_hazards(RSS, c.bom_warning_areas, c.bom_warning_ignore)}
+    got = {h.where: h for h in bom_warnings.bom_hazards(RSS, c)}
     assert got["Detailed Severe Thunderstorm Warning"].specific
     assert got["Severe Thunderstorm Warning"].specific
     assert not got["Flood Watch"].specific
@@ -62,11 +63,11 @@ def test_bom_warnings_are_classified_specific_or_broad():
 
 def test_alert_id_tracks_specific_hazards_only():
     c = Config()
-    hs = bom_warnings.bom_hazards(RSS, c.bom_warning_areas, c.bom_warning_ignore)
+    hs = bom_warnings.bom_hazards(RSS, c)
     a = hz.alert_id(hs)
     assert a and a == hz.alert_id(list(reversed(hs)))  # order doesn't matter
     reissued = RSS.replace("13/17:13 EDT Detailed", "13/17:43 EDT Detailed")
-    assert hz.alert_id(bom_warnings.bom_hazards(reissued, c.bom_warning_areas, c.bom_warning_ignore)) != a
+    assert hz.alert_id(bom_warnings.bom_hazards(reissued, c)) != a
     broad_only = [h for h in hs if not h.specific]
     assert hz.alert_id(broad_only) == ""
 
@@ -88,7 +89,7 @@ def test_detailed_storm_warning_map_is_preferred_and_cached(tmp_path):
         fetched.append(url)
         return page(map_png((255, 0, 0)) if "IDN21035" in url else map_png())
 
-    hs = list(reversed(bom_warnings.bom_hazards(RSS, c.bom_warning_areas, c.bom_warning_ignore)))  # detailed one last
+    hs = list(reversed(bom_warnings.bom_hazards(RSS, c)))  # detailed one last
     w = bom_warnings.load_warning_map(c, hs, 1000, get_text)
     assert w.title == "Detailed Severe Thunderstorm Warning" and w.issued == "5:13 pm"
     # Every specific warning's map is read (to place home on it), the
@@ -272,11 +273,11 @@ def test_map_mode_widens_the_text_panel_and_lists_warnings(tmp_path):
 
 def test_bom_area_is_carried_separately():
     c = Config()
-    got = {h.where: h.detail for h in bom_warnings.bom_hazards(RSS, c.bom_warning_areas, c.bom_warning_ignore)}
+    got = {h.where: h.detail for h in bom_warnings.bom_hazards(RSS, c)}
     assert got["Detailed Severe Thunderstorm Warning"] == "Blue Mountains/Hawkesbury and Sydney"
     assert got["Severe Thunderstorm Warning"] == "Sydney Metropolitan"
     people = RSS.replace("Warning for Sydney Metropolitan", "Warning for people in Sydney Metropolitan")
-    got = {h.where: h.detail for h in bom_warnings.bom_hazards(people, c.bom_warning_areas, c.bom_warning_ignore)}
+    got = {h.where: h.detail for h in bom_warnings.bom_hazards(people, c)}
     assert got["Severe Thunderstorm Warning"] == "Sydney Metropolitan"
 
 
@@ -325,7 +326,7 @@ def test_the_detailed_storm_warning_titled_for_the_sydney_area_counts():
 <link>http://reg.bom.gov.au/products/IDN21035.shtml</link></item>
 </channel></rss>"""
     c = Config()
-    names = [h.where for h in bom_warnings.bom_hazards(rss, c.bom_warning_areas, c.bom_warning_ignore)]
+    names = [h.where for h in bom_warnings.bom_hazards(rss, c)]
     assert "Detailed Severe Thunderstorm Warning" in names and "Severe Thunderstorm Warning" in names
 
 
@@ -339,8 +340,7 @@ def test_the_detailed_storm_product_counts_whatever_areas_it_names():
 <link>http://reg.bom.gov.au/products/IDN21033.shtml</link></item>
 </channel></rss>"""
     c = Config()
-    names = [h.where for h in bom_warnings.bom_hazards(rss, c.bom_warning_areas, c.bom_warning_ignore,
-                                                       c.bom_warning_products)]
+    names = [h.where for h in bom_warnings.bom_hazards(rss, c)]
     assert names == ["Detailed Severe Thunderstorm Warning"]  # the far-away broad one still doesn't count
     # Control: by its title alone (no products), the detailed warning is dropped.
-    assert bom_warnings.bom_hazards(rss, c.bom_warning_areas, c.bom_warning_ignore, ()) == []
+    assert bom_warnings.bom_hazards(rss, replace(c, bom_warning_products=())) == []

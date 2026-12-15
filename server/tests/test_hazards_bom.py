@@ -125,7 +125,7 @@ def test_hazardwatch_page_without_data_raises():
 
 def test_bom_warnings_filtered_to_home_areas():
     c = Config()
-    got = bom_warnings.bom_hazards(BOM_RSS, c.bom_warning_areas, c.bom_warning_ignore)
+    got = bom_warnings.bom_hazards(BOM_RSS, c)
     assert [(h.where, h.level, h.kind) for h in got] == [
         ("Severe Thunderstorm Warning", "watch", "storm"),
         ("Flood Watch", "advice", "flood"),

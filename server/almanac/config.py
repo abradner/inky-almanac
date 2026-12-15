@@ -13,6 +13,35 @@ def _list(name, default):
     return tuple(a.strip() for a in _env(name, default).split(",") if a.strip())
 
 
+def _pairs(name, default):
+    """"word=value,word=value" as ((word, value), ...), order kept."""
+    return parse_pairs(_env(name, default))
+
+
+def parse_pairs(text):
+    out = []
+    for item in (a.strip() for a in text.split(",") if a.strip()):
+        word, _, value = item.partition("=")
+        if word.strip() and value.strip():
+            out.append((word.strip().lower(), value.strip().lower()))
+    return tuple(out)
+
+
+# Warning categories, in the spirit of BOM's own list (Closed Water, Fire,
+# Flood, Heat, Severe Weather, Strong Wind, Thunderstorm, Tsunami, ...):
+# "word=category", first match in a warning's title (BOM) or event (SES)
+# wins, so the specific words come before the general ones ("marine"
+# before "wind", "storm tide" before "storm").
+WARNING_CATEGORIES = (
+    "closed waters=closed water,coastal waters=coastal waters,marine=marine wind,ocean=marine wind,"
+    "gale=marine wind,surf=surf,sheep graziers=sheep graziers,bushwalk=bushwalking,tsunami=tsunami,"
+    "storm tide=storm tide,thunderstorm=thunderstorm,severe weather=severe weather,flood=flood,fire=fire,"
+    "heatwave=heat,heat=heat,wind=strong wind,storm=thunderstorm,rain=rain,hail=hail,fog=fog,frost=frost,"
+    "snow=snow,smoke=haze,haze=haze,mildew=downy mildew,earthquake=earthquake"
+)
+DEFAULT_CATEGORIES = parse_pairs(WARNING_CATEGORIES)
+
+
 @dataclass(frozen=True)
 class Config:
     place: str = field(default_factory=lambda: _env("ALMANAC_PLACE", "Sydney"))
@@ -56,12 +85,34 @@ class Config:
             p.strip() for p in _env("ALMANAC_BOM_PRODUCTS", "IDN21035").split(",") if p.strip()
         )
     )
-    # ...and none of these (marine and surf warnings don't matter inland).
-    bom_warning_ignore: tuple = field(
-        default_factory=lambda: tuple(
-            a.strip() for a in _env("ALMANAC_BOM_IGNORE", "Surf,Marine,Coastal Waters,Ocean,Sheep Graziers").split(",") if a.strip()
-        )
-    )
+    # ...and none of these title words. Empty by default: what this used to
+    # hold (surf, marine, coastal waters, ocean, sheep graziers) is now the
+    # category exclude list below; this stays for a one-off title.
+    bom_warning_ignore: tuple = field(default_factory=lambda: _list("ALMANAC_BOM_IGNORE", ""))
+    # Warning categories (WARNING_CATEGORIES above: "word=category", first
+    # match wins), and which categories count whatever area they name
+    # (include) or never count wherever they are (exclude; it wins over
+    # include). They apply to BOM and SES warnings; RFS incidents are
+    # always fire, within the hazard radius.
+    warning_categories: tuple = field(default_factory=lambda: _pairs("ALMANAC_WARNING_CATEGORIES", WARNING_CATEGORIES))
+    warning_include: tuple = field(default_factory=lambda: tuple(c.lower() for c in _list("ALMANAC_WARNING_INCLUDE", "")))
+    warning_exclude: tuple = field(default_factory=lambda: tuple(c.lower() for c in _list(
+        "ALMANAC_WARNING_EXCLUDE", "closed water,coastal waters,marine wind,surf,sheep graziers")))
+    # BOM warnings that pinpoint a threat (they redraw at once and may bring
+    # a map), as title words; "watch" in a title always makes a notice.
+    bom_specific: tuple = field(default_factory=lambda: tuple(w.lower() for w in _list(
+        "ALMANAC_BOM_SPECIFIC", "severe thunderstorm warning,severe weather warning,flood warning")))
+    # Title words that make a BOM warning an advice-level notice.
+    bom_advice_words: tuple = field(default_factory=lambda: tuple(w.lower() for w in _list("ALMANAC_BOM_ADVICE", "watch,minor")))
+    # Titles starting with these are dropped (a final or cancelled warning
+    # is no longer in force).
+    bom_drop_prefixes: tuple = field(default_factory=lambda: tuple(w.lower() for w in _list("ALMANAC_BOM_DROP", "final,cancellation")))
+    # BOM products whose map is shown first when several warnings have one:
+    # the detailed storm warning's map shows the cells and their track.
+    bom_map_first: tuple = field(default_factory=lambda: _list("ALMANAC_BOM_MAP_FIRST", "IDN21035"))
+    # HazardWatch alerts from these agencies are skipped (their own feed
+    # covers them: RFS).
+    ses_skip_agencies: tuple = field(default_factory=lambda: _list("ALMANAC_SES_SKIP_AGENCIES", "NSWRFS"))
     # Providers: which adapter supplies each kind of data ("none" turns a
     # kind off). See almanac/providers/__init__.py for the registered names.
     forecast_provider: str = field(default_factory=lambda: _env("ALMANAC_FORECAST", "openmeteo"))
