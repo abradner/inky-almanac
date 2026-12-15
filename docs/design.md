@@ -449,7 +449,7 @@ the poster when it breaks.
   districts ("parts of ... Metropolitan"); its XML has no polygon, and
   HazardWatch doesn't carry BOM warnings. Only the map shows which parts.
   BOM's state-wide NSW map is a fixed Mercator template, so home is placed
-  on it (`bom_warnings.home_in_area`, fitted to 15 town dots, about 1.75 km
+  on it (`bom_state_map.home_in_area`, fitted to 15 town dots, about 1.75 km
   a pixel) and tested for warning colour. Outside, the warning becomes a
   notice: a small "… · HOME OUTSIDE AREA" badge, no map, no fast redraw.
   Any other map (a zoomed storm or flood map) can't place home and shows as

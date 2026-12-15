@@ -81,6 +81,7 @@ most tests live.
 | `config.py` | every `ALMANAC_*` setting and its default (central Sydney) |
 | `domain.py` | the domain types and `apply_outlook` |
 | `hazards.py` | `Hazard`, ranking, `alert_id`, dedupe, distance to a polygon edge |
+| `warning_rules.py` | `WarningRules`: the warning-filter settings (categories, include/exclude, areas, ...) and `category_of` / `wanted`; providers take it, not `Config` |
 | `conditions.py` | gathers fire danger, air quality, hazards and the warning map into one `Conditions` |
 | `facts.py` | the coming hour's facts, their scores, re-check tiers, the defer rule, the digest (pure) |
 | `anchor.py` | rescales the model's hourly temperatures to the official max and min (pure) |
@@ -113,7 +114,9 @@ are in [development.md](development.md#adding-or-swapping-a-provider).
 | `bom_obs.py` | observations | BOM state 10-minute XML `IDN60920.xml`; a three-hour rolling log |
 | `rfs_incidents.py` | hazards | RFS major incidents GeoJSON |
 | `hazardwatch.py` | hazards | SES warnings from HazardWatch's embedded page data |
-| `bom_warnings.py` | hazards, warning maps | BOM NSW warnings RSS; maps from the embedded PNG in warning pages |
+| `bom_warnings.py` | hazards | BOM NSW warnings RSS, filtered by `WarningRules` |
+| `bom_warning_maps.py` | warning maps | the map embedded as a PNG in a warning's page; which warning's map to show; the dismissal key |
+| `bom_state_map.py` | | where home falls on BOM's state-wide warning map (fixed projection, town-dot check) |
 | `rfs_fire_danger.py` | fire danger | RFS ratings and Total Fire Ban, dated by fetch time |
 | `openmeteo_air.py` | air quality | Open-Meteo US AQI forecast |
 | `commons.py` | photos | Wikimedia Commons Featured Pictures pool, screened and credited |

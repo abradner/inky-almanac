@@ -115,7 +115,7 @@ class Almanac:
         """Hide a dismissed warning map (in place): the photo comes back, and
         the warning shows as a badge over it. Returns "shown", "dismissed",
         or "" when there is no warning map. A dismissal holds while the
-        warnings covering home stay the same (bom_warnings.warning_key) and
+        warnings covering home stay the same (bom_warning_maps.warning_key) and
         lapses once none is in force, so the next one always shows."""
         warning = getattr(cond, "warning", None)
         held = self.dismissed_key()

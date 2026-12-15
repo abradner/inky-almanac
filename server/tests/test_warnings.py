@@ -14,7 +14,8 @@ from PIL import Image
 
 from almanac import conditions, hazards as hz
 from almanac.domain import MapImage
-from almanac.providers import bom_warnings, hazardwatch, rfs_incidents
+from almanac.providers import bom_warning_maps, bom_warnings, hazardwatch, rfs_incidents
+from almanac.warning_rules import WarningRules
 from almanac.providers import commons as photos, openmeteo as weather
 from almanac.app import Almanac
 from almanac.config import Config
@@ -54,7 +55,7 @@ def cfg(tmp_path):
 
 def test_bom_warnings_are_classified_specific_or_broad():
     c = Config()
-    got = {h.where: h for h in bom_warnings.bom_hazards(RSS, c)}
+    got = {h.where: h for h in bom_warnings.bom_hazards(RSS, WarningRules.from_config(c))}
     assert got["Detailed Severe Thunderstorm Warning"].specific
     assert got["Severe Thunderstorm Warning"].specific
     assert not got["Flood Watch"].specific
@@ -63,22 +64,22 @@ def test_bom_warnings_are_classified_specific_or_broad():
 
 def test_alert_id_tracks_specific_hazards_only():
     c = Config()
-    hs = bom_warnings.bom_hazards(RSS, c)
+    hs = bom_warnings.bom_hazards(RSS, WarningRules.from_config(c))
     a = hz.alert_id(hs)
     assert a and a == hz.alert_id(list(reversed(hs)))  # order doesn't matter
     reissued = RSS.replace("13/17:13 EDT Detailed", "13/17:43 EDT Detailed")
-    assert hz.alert_id(bom_warnings.bom_hazards(reissued, c)) != a
+    assert hz.alert_id(bom_warnings.bom_hazards(reissued, WarningRules.from_config(c))) != a
     broad_only = [h for h in hs if not h.specific]
     assert hz.alert_id(broad_only) == ""
 
 
 def test_page_map_extracts_the_embedded_png_and_issue_time():
     png = map_png()
-    data, issued = bom_warnings.page_map(page(png))
+    data, issued = bom_warning_maps.page_map(page(png))
     assert data == png and issued == "5:13 pm"
-    assert bom_warnings.page_map("<p>Issued at 5:13 pm Friday.</p>")[0] is None
+    assert bom_warning_maps.page_map("<p>Issued at 5:13 pm Friday.</p>")[0] is None
     bogus = '<img src="data:image/png;base64,' + base64.b64encode(b"not a png").decode() + '">'
-    assert bom_warnings.page_map(bogus)[0] is None
+    assert bom_warning_maps.page_map(bogus)[0] is None
 
 
 def test_detailed_storm_warning_map_is_preferred_and_cached(tmp_path):
@@ -89,8 +90,8 @@ def test_detailed_storm_warning_map_is_preferred_and_cached(tmp_path):
         fetched.append(url)
         return page(map_png((255, 0, 0)) if "IDN21035" in url else map_png())
 
-    hs = list(reversed(bom_warnings.bom_hazards(RSS, c)))  # detailed one last
-    w = bom_warnings.load_warning_map(c, hs, 1000, get_text)
+    hs = list(reversed(bom_warnings.bom_hazards(RSS, WarningRules.from_config(c))))  # detailed one last
+    w = bom_warning_maps.load_warning_map(c, hs, 1000, get_text, WarningRules.from_config(c))
     assert w.title == "Detailed Severe Thunderstorm Warning" and w.issued == "5:13 pm"
     # Every specific warning's map is read (to place home on it), the
     # detailed storm's first; the detailed one is the map shown.
@@ -99,7 +100,7 @@ def test_detailed_storm_warning_map_is_preferred_and_cached(tmp_path):
     def offline(url):
         raise OSError("cache only")
 
-    again = bom_warnings.load_warning_map(c, hs, 1050, offline)
+    again = bom_warning_maps.load_warning_map(c, hs, 1050, offline, WarningRules.from_config(c))
     assert again.png == w.png
 
 
@@ -180,10 +181,10 @@ def test_bom_map_colours_get_deliberate_inks(rgb, ink):
 
 def test_a_corrupt_map_is_never_cached_and_never_breaks_the_poster(tmp_path):
     truncated = map_png()[:60]
-    assert bom_warnings.page_map(page(truncated))[0] is None
+    assert bom_warning_maps.page_map(page(truncated))[0] is None
     huge = Image.new("RGB", (3000, 2000), (255, 255, 255))
     buf = io.BytesIO(); huge.save(buf, "PNG")
-    assert bom_warnings.page_map(page(buf.getvalue()))[0] is None  # over the pixel cap
+    assert bom_warning_maps.page_map(page(buf.getvalue()))[0] is None  # over the pixel cap
     # and if a bad map reaches render anyway, the photo is shown instead
     w = MapImage(png=b"\x89PNG not really", title="Severe Thunderstorm Warning", issued="", credit="Map: Bureau of Meteorology")
     cond = conditions.Conditions(hazards=[], warning=w)
@@ -197,19 +198,19 @@ def test_the_largest_embedded_image_is_the_map():
     tiny = Image.new("RGB", (4, 4), (0, 0, 255)); b = io.BytesIO(); tiny.save(b, "PNG")
     html = (f"<img src='data:image/png;base64,{base64.b64encode(b.getvalue()).decode()}'>"
             + page(map_png()))
-    assert bom_warnings.page_map(html)[0] == map_png()
+    assert bom_warning_maps.page_map(html)[0] == map_png()
 
 
 def test_map_cache_is_per_issue_so_an_old_track_never_shows(tmp_path):
     c = cfg(tmp_path)
     first = [hz.Hazard("storm", "watch", "Detailed Severe Thunderstorm Warning", None, "BOM", ident="BOM:17:13", url="http://x/IDN21035.shtml", titled=True)]
-    bom_warnings.load_warning_map(c, first, 1000, lambda u: page(map_png((255, 0, 0))))
+    bom_warning_maps.load_warning_map(c, first, 1000, lambda u: page(map_png((255, 0, 0))), WarningRules.from_config(c))
     reissue = [hz.Hazard("storm", "watch", "Detailed Severe Thunderstorm Warning", None, "BOM", ident="BOM:17:43", url="http://x/IDN21035.shtml", titled=True)]
 
     def down(url):
         raise OSError("page fetch failed")
 
-    assert bom_warnings.load_warning_map(c, reissue, 1100, down) is None  # not the 17:13 map
+    assert bom_warning_maps.load_warning_map(c, reissue, 1100, down, WarningRules.from_config(c)) is None  # not the 17:13 map
 
 
 def test_specific_hazards_beat_broad_badges_over_a_map():
@@ -273,11 +274,11 @@ def test_map_mode_widens_the_text_panel_and_lists_warnings(tmp_path):
 
 def test_bom_area_is_carried_separately():
     c = Config()
-    got = {h.where: h.detail for h in bom_warnings.bom_hazards(RSS, c)}
+    got = {h.where: h.detail for h in bom_warnings.bom_hazards(RSS, WarningRules.from_config(c))}
     assert got["Detailed Severe Thunderstorm Warning"] == "Blue Mountains/Hawkesbury and Sydney"
     assert got["Severe Thunderstorm Warning"] == "Sydney Metropolitan"
     people = RSS.replace("Warning for Sydney Metropolitan", "Warning for people in Sydney Metropolitan")
-    got = {h.where: h.detail for h in bom_warnings.bom_hazards(people, c)}
+    got = {h.where: h.detail for h in bom_warnings.bom_hazards(people, WarningRules.from_config(c))}
     assert got["Severe Thunderstorm Warning"] == "Sydney Metropolitan"
 
 
@@ -312,8 +313,8 @@ def test_advice_level_rfs_and_ses_are_broad_notices():
 def test_a_cancellation_page_yields_no_map():
     png = map_png()
     html = "<h1>Cancellation of Severe Thunderstorm Warning</h1>" + page(png)
-    assert bom_warnings.page_map(html) == (None, None)
-    assert bom_warnings.page_map(page(png))[0] == png
+    assert bom_warning_maps.page_map(html) == (None, None)
+    assert bom_warning_maps.page_map(page(png))[0] == png
 
 
 def test_the_detailed_storm_warning_titled_for_the_sydney_area_counts():
@@ -326,7 +327,7 @@ def test_the_detailed_storm_warning_titled_for_the_sydney_area_counts():
 <link>http://reg.bom.gov.au/products/IDN21035.shtml</link></item>
 </channel></rss>"""
     c = Config()
-    names = [h.where for h in bom_warnings.bom_hazards(rss, c)]
+    names = [h.where for h in bom_warnings.bom_hazards(rss, WarningRules.from_config(c))]
     assert "Detailed Severe Thunderstorm Warning" in names and "Severe Thunderstorm Warning" in names
 
 
@@ -340,7 +341,7 @@ def test_the_detailed_storm_product_counts_whatever_areas_it_names():
 <link>http://reg.bom.gov.au/products/IDN21033.shtml</link></item>
 </channel></rss>"""
     c = Config()
-    names = [h.where for h in bom_warnings.bom_hazards(rss, c)]
+    names = [h.where for h in bom_warnings.bom_hazards(rss, WarningRules.from_config(c))]
     assert names == ["Detailed Severe Thunderstorm Warning"]  # the far-away broad one still doesn't count
     # Control: by its title alone (no products), the detailed warning is dropped.
-    assert bom_warnings.bom_hazards(rss, replace(c, bom_warning_products=())) == []
+    assert bom_warnings.bom_hazards(rss, WarningRules.from_config(replace(c, bom_warning_products=()))) == []

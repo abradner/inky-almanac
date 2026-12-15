@@ -11,8 +11,9 @@ import json
 import re
 from datetime import datetime, timezone
 
-from ..config import DEFAULT_CATEGORIES
-from ..hazards import AWS_LEVELS, Hazard, category_of, distance_km, wanted
+from ..config import Config
+from ..hazards import AWS_LEVELS, Hazard, distance_km
+from ..warning_rules import WarningRules
 from .base import CachedHazardFeed
 
 HAZARDWATCH = "https://www.hazardwatch.gov.au/"
@@ -44,12 +45,13 @@ def _expired(info, now_utc):
         return False
 
 
-def ses_hazards(alert_data, lat, lon, radius_km, skip_agencies=("NSWRFS",), now_utc=None, categories=DEFAULT_CATEGORIES,
-                include=(), exclude=()):
+def ses_hazards(alert_data, lat, lon, radius_km, rules=None, now_utc=None):
     """SES (and other non-RFS) alerts that haven't expired and count for
     home: within `radius_km`, or in an `include` category, and never in an
-    `exclude` one. RFS alerts are skipped here because the RFS feed already
-    covers them."""
+    `exclude` one (`rules`, a WarningRules; the configured defaults if None).
+    RFS alerts are skipped here because the RFS feed already covers them."""
+    if rules is None:
+        rules = WarningRules.from_config(Config())
     geo = {}
     for f in (alert_data.get("geojson") or {}).get("features") or []:
         ident = ((f or {}).get("properties") or {}).get("alertIdentifier")
@@ -58,7 +60,7 @@ def ses_hazards(alert_data, lat, lon, radius_km, skip_agencies=("NSWRFS",), now_
     out = []
     for a in alert_data.get("alerts") or []:
         try:  # one malformed alert must not hide the rest
-            if a.get("agencyCode") in skip_agencies or a.get("status") != "Actual":
+            if a.get("agencyCode") in rules.skip_agencies or a.get("status") != "Actual":
                 continue
             info = a.get("info") or {}
             if _expired(info, now_utc):
@@ -67,9 +69,9 @@ def ses_hazards(alert_data, lat, lon, radius_km, skip_agencies=("NSWRFS",), now_
             level = AWS_LEVELS.get((param.get("AustralianWarningSystem:WarningLevel") or "").strip().lower())
             if not level:
                 continue
-            category = category_of(info.get("event"), categories)
+            category = rules.category_of(info.get("event"))
             km = distance_km(geo.get(a.get("identifier")), lat, lon)
-            if not wanted(category, km is not None and km <= radius_km, include, exclude):
+            if not rules.wanted(category, km is not None and km <= radius_km):
                 continue
             where = param.get("AffectedLocation") or " ".join((info.get("headline") or "").split()) or "Unnamed"
             out.append(Hazard(_KIND_OF.get(category, "hazard"), level, where.strip(), None if km is None else round(km),
@@ -90,6 +92,4 @@ class HazardWatch(CachedHazardFeed):
     def parse(self, data, now):
         c = self.cfg
         now_utc = datetime.fromtimestamp(now, timezone.utc)
-        return ses_hazards(data, c.latitude, c.longitude, c.hazard_radius_km, skip_agencies=c.ses_skip_agencies,
-                           now_utc=now_utc, categories=c.warning_categories, include=c.warning_include,
-                           exclude=c.warning_exclude)
+        return ses_hazards(data, c.latitude, c.longitude, c.hazard_radius_km, WarningRules.from_config(c), now_utc)
