@@ -327,3 +327,20 @@ def test_the_detailed_storm_warning_titled_for_the_sydney_area_counts():
     c = Config()
     names = [h.where for h in bom_warnings.bom_hazards(rss, c.bom_warning_areas, c.bom_warning_ignore)]
     assert "Detailed Severe Thunderstorm Warning" in names and "Severe Thunderstorm Warning" in names
+
+
+def test_the_detailed_storm_product_counts_whatever_areas_it_names():
+    # 15 Dec 2026, 15:56: BOM reissued the detailed warning for "parts of
+    # Sydney and Wollondilly/Wingecarribee areas", which no area matched.
+    rss = """<?xml version="1.0"?><rss version="2.0"><channel><title>NSW</title>
+<item><title>15/15:56 EDT Detailed Severe Thunderstorm Warning for parts of Sydney and Wollondilly/Wingecarribee areas.</title>
+<link>http://reg.bom.gov.au/products/IDN21035.shtml</link></item>
+<item><title>15/15:53 EDT Severe Thunderstorm Warning for parts of Central West Slopes and Plains Forecast District.</title>
+<link>http://reg.bom.gov.au/products/IDN21033.shtml</link></item>
+</channel></rss>"""
+    c = Config()
+    names = [h.where for h in bom_warnings.bom_hazards(rss, c.bom_warning_areas, c.bom_warning_ignore,
+                                                       c.bom_warning_products)]
+    assert names == ["Detailed Severe Thunderstorm Warning"]  # the far-away broad one still doesn't count
+    # Control: by its title alone (no products), the detailed warning is dropped.
+    assert bom_warnings.bom_hazards(rss, c.bom_warning_areas, c.bom_warning_ignore, ()) == []
