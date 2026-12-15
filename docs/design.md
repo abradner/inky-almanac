@@ -424,8 +424,20 @@ the poster when it breaks.
   `ALMANAC_HAZARD_RADIUS_KM` (30) of it, measured to the nearest *edge*:
   a long edge can pass 5 km away between corners 47 km off. RFS "Not
   Applicable" and planned burns are skipped; BOM titles must name a
-  configured area and none of the ignore words; BOM final and cancellation
-  notices are dropped.
+  configured area (or be a configured product, such as the detailed storm
+  warning, whose title names whatever areas the storms are over); BOM final
+  and cancellation notices are dropped.
+- **Categories, in or out wherever they are.** Every BOM and SES warning
+  gets a category from its title or event (`ALMANAC_WARNING_CATEGORIES`,
+  BOM's own vocabulary: thunderstorm, flood, heat, coastal waters, ...).
+  An excluded category never counts, even when it names home's district
+  (coastal waters, marine wind, surf, sheep graziers by default); an
+  included one counts statewide (none by default). Location and category
+  are separate axes, so "coastal waters out" doesn't depend on which areas
+  a marine warning happens to name. Every rule that used to be a string in
+  the code (specific products, advice words, dropped prefixes, the map
+  shown first, skipped agencies) is a setting with today's behaviour as
+  its default.
 - **Specific versus broad.** Specific hazards pinpoint a threat that asks
   for action: BOM severe thunderstorm, severe weather and flood warnings
   (not watches), and RFS/SES Watch and Act or Emergency Warning. Broad

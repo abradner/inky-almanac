@@ -44,6 +44,7 @@ class Hazard:
     # A titled warning whose map leaves home out (bom_warnings.home_in_area):
     # shown as a notice that says so, never as a map.
     outside: bool = False
+    category: str = ""  # config.WARNING_CATEGORIES ("thunderstorm", "coastal waters", ...)
 
     @property
     def rank(self):
@@ -129,6 +130,25 @@ def distance_km(geometry, lat, lon):
                     d = _seg_km(lat, lon, a, b)
                     best = d if best is None else min(best, d)
     return best
+
+
+def category_of(text, rules):
+    """The category of a warning's title or event: the first `rules` word
+    ((word, category), ...) it contains, or ""."""
+    low = (text or "").lower()
+    for word, category in rules:
+        if word in low:
+            return category
+    return ""
+
+
+def wanted(category, near, include=(), exclude=()):
+    """Whether a warning counts: never if its category is excluded, always
+    if it is included, otherwise only if it is `near` home (its area or
+    distance matched)."""
+    if category and category in exclude:
+        return False
+    return near or bool(category and category in include)
 
 
 def alert_id(hazards):

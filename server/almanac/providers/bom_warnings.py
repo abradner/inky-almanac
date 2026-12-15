@@ -15,26 +15,30 @@ import xml.etree.ElementTree as ET
 from dataclasses import replace
 
 from ..domain import MapImage
-from ..hazards import Hazard
+from ..hazards import Hazard, category_of, wanted
 from . import cache
 from .base import HAZARD_TTL, CachedHazardFeed
 
 BOM_WARNINGS_NSW = "https://reg.bom.gov.au/fwo/IDZ00054.warnings_nsw.xml"
 MAP_CREDIT = "Map: Bureau of Meteorology"
 MAP_STALE_AFTER = 10 * 60  # a storm map older than this is history, not a forecast
-# The detailed severe thunderstorm warning: its map shows the storm cells
-# and their 30-minute track, so it is preferred over any other map.
-DETAILED_STORM = "IDN21035"
 
 
-# BOM warnings that pinpoint a threat (and usually come with a map) as
-# opposed to region-wide notices.
-SPECIFIC_BOM = ("severe thunderstorm warning", "severe weather warning", "flood warning")
+
+# How a BOM warning's category maps onto the poster's hazard kinds (its
+# icon vocabulary). Anything else is "weather".
+_KIND_OF = {"flood": "flood", "thunderstorm": "storm"}
 
 
-def bom_hazards(rss_xml, areas, ignore, products=()):
-    """BOM NSW warnings whose title names one of `areas` (or whose page is
-    one of `products`, whatever its title says) and none of `ignore`."""
+def bom_hazards(rss_xml, cfg):
+    """BOM NSW warnings that count for home, by the rules in `cfg`:
+
+    - dropped if the title starts with a `bom_drop_prefixes` word (final,
+      cancellation) or names a `bom_warning_ignore` word;
+    - dropped if its category is in `warning_exclude`, whatever its area;
+    - kept if its page is one of `bom_warning_products`, its category is in
+      `warning_include`, or its title names one of `bom_warning_areas`.
+    """
     out = []
     root = ET.fromstring(rss_xml)
     for item in root.iter("item"):
@@ -43,21 +47,21 @@ def bom_hazards(rss_xml, areas, ignore, products=()):
         title = re.sub(r"^\d{1,2}/\d{2}:\d{2}\s+\w+\s+", "", raw)
         low = title.lower()
         link = (item.findtext("link") or "").strip()
-        ours = any(p and p in link for p in products)
-        if not (ours or any(a.lower() in low for a in areas)) or any(i.lower() in low for i in ignore):
+        if low.startswith(cfg.bom_drop_prefixes) or any(i.lower() in low for i in cfg.bom_warning_ignore):
             continue
-        if low.startswith(("final", "cancellation")):
+        category = category_of(title, cfg.warning_categories)
+        near = any(p and p in link for p in cfg.bom_warning_products) or any(a.lower() in low for a in cfg.bom_warning_areas)
+        if not wanted(category, near, cfg.warning_include, cfg.warning_exclude):
             continue
         parts = re.split(r"\s+for\s+", title, maxsplit=1)  # "Severe Thunderstorm Warning" | area
         name = parts[0].strip()
         area = re.sub(r"^(people in |the )", "", parts[1].strip()) if len(parts) > 1 else ""
-        kind = "flood" if "flood" in low else "storm" if "thunderstorm" in low else "weather"
-        level = "advice" if "watch" in name.lower() or "minor" in name.lower() else "watch"
-        specific = any(s in name.lower() for s in SPECIFIC_BOM) and "watch" not in name.lower()
-        link = link or None
+        advice = any(w in name.lower() for w in cfg.bom_advice_words)
+        specific = any(s in name.lower() for s in cfg.bom_specific) and "watch" not in name.lower()
         # The raw title carries the issue time, so a reissue is a new alert.
-        out.append(Hazard(kind, level, name, None, "BOM", specific=specific, ident="BOM:" + raw,
-                          url=link, detail=area, titled=True))
+        out.append(Hazard(_KIND_OF.get(category, "weather"), "advice" if advice else "watch", name, None, "BOM",
+                          specific=specific, ident="BOM:" + raw, url=link or None, detail=area, titled=True,
+                          category=category))
     return out
 
 
@@ -190,7 +194,7 @@ class BomWarnings(CachedHazardFeed):
         check_rss(data)
 
     def parse(self, data, now):
-        return bom_hazards(data, self.cfg.bom_warning_areas, self.cfg.bom_warning_ignore, self.cfg.bom_warning_products)
+        return bom_hazards(data, self.cfg)
 
 
 def load_warning_map(cfg, hazards, now, get_text):
@@ -200,7 +204,7 @@ def load_warning_map(cfg, hazards, now, get_text):
     it), so a warning whose map leaves home out is demoted before the
     dismissal key is built, whichever warning's map is shown."""
     candidates = [h for h in hazards if h.source == "BOM" and h.specific and h.url]
-    candidates.sort(key=lambda h: (0 if DETAILED_STORM in h.url else 1, h.rank))
+    candidates.sort(key=lambda h: (0 if any(p in h.url for p in cfg.bom_map_first) else 1, h.rank))
     maps = []
     for h in candidates:
         # Keyed by this issue of the warning, not just its page: BOM reuses
