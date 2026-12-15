@@ -153,7 +153,7 @@ table.facts td.n { text-align: right; font-variant-numeric: tabular-nums; }
       <section class="card notes" aria-labelledby="simpl-h">
         <h2 id="simpl-h">How close is this to the real poster?</h2>
         <ul>
-          <li><b>Same rules, ported by hand:</b> the fact scoring and its constants, the header's lead rule, the forecast line, the hero, the facts table, the chart's labels, the bottom-up layout and the badges follow <code>server/almanac/render.py</code> and <code>facts.py</code> line by line. The Python is the source of truth: if they disagree, this page is wrong.</li>
+          <li><b>Same rules, ported by hand:</b> the fact scoring and its constants, the header's lead rule, the forecast line, the hero, the facts table, the chart's labels, the bottom-up layout and the badges follow <code>server/almanac/render/</code> and <code>facts.py</code> line by line. The Python is the source of truth: if they disagree, this page is wrong.</li>
           <li><b>Fonts:</b> the renderer uses DejaVu Sans (Condensed). This page uses DejaVu if it's installed, otherwise Roboto stand-ins, so line breaks and widths can differ by a few pixels. The fit badge measures this page's text, not the renderer's.</li>
           <li><b>Pixels:</b> the canvas is drawn with anti-aliasing and then snapped back to the seven inks, so edges are close to, not identical with, Pillow's.</li>
           <li><b>The photo:</b> a synthetic landscape in smooth bands with a light ordered dither. Real photos are Wikimedia Commons pictures dithered with Atkinson diffusion, which looks grainier.</li>
@@ -278,7 +278,7 @@ const deg = (t) => `${pyRound(t)}°`;
 const sum = (a) => a.reduce((p, q) => p + q, 0);
 
 /* An ImageDraw stand-in that also records each section's bounding box,
-   like render.Recorder, so the page can run the renderer's fit checks. */
+   like render.layout.Recorder, so the page can run the renderer's fit checks. */
 class Rec {
   constructor(ctx) { this.ctx = ctx; this.section = null; this.boxes = {}; this.texts = []; this._m = new Map(); }
   note(x0, y0, x1, y1) {
@@ -358,7 +358,7 @@ function fitText(d, text, f, width) {
   while (text && d.len(text + "…", f) > width) text = text.slice(0, -1);
   return text.replace(/[ ,;:\-]+$/, "") + "…";
 }
-/* render.wrap: up to `lines` lines, the first `firstIndent` narrower; the last cut with an ellipsis. */
+/* render.text.wrap: up to `lines` lines, the first `firstIndent` narrower; the last cut with an ellipsis. */
 function wrap(d, text, f, width, lines, firstIndent = 0) {
   const words = text.split(/[ \t\r\n]+/).filter(Boolean); let out = [], cur = "";
   for (const w of words) {

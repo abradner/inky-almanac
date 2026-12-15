@@ -10,7 +10,7 @@ Its successor is the [playground](playground/index.html)
 (`docs/playground/index.html`), a self-contained page that redraws the current
 layout in JavaScript, with the worst-case presets, a clipping detector, the
 fact scores, the re-check tiers and a synthetic radar. **It is an
-approximation, written by hand from `render.py` and `facts.py`: the Python
+approximation, written by hand from `render/` and `facts.py`: the Python
 renderer is the source of truth**, and the renderer's worst-case tests
 (`server/tests/panel_fixtures.py`, `test_panel.py`) are what prove a layout
 fits. When you change a rule the playground shows, update the page too, or
@@ -464,7 +464,7 @@ the poster when it breaks.
   (x = 560).
 - **Button keys.** Each button that does something with the picture on
   screen gets "label ⌄" over it at the bottom edge, black outlined in white
-  so it reads on a photo, a map or the radar (`render.button_keys`): A–C over
+  so it reads on a photo, a map or the radar (`render.keys.button_keys`): A–C over
   a photo, C over a warning map or the radar, D's "Dismiss" in the text
   panel. No radar configured, no "Radar". A key bar or white band was
   mocked up and rejected: drawn over a map it hit BOM's own legend and scale
