@@ -36,9 +36,14 @@ class Config:
     # Hazards: RFS/SES warnings within this many km of home get a badge.
     hazard_radius_km: float = field(default_factory=lambda: float(_env("ALMANAC_HAZARD_RADIUS_KM", "30")))
     # BOM warning titles must name one of these areas (comma separated)...
+    # "Sydney area" is how BOM titles its detailed severe thunderstorm
+    # warning (IDN21035, "... for parts of Sydney area"); without it the
+    # most specific warning, and its storm-track map, was dropped (15 Dec
+    # 2026) while the broad one showed. Not bare "Sydney": that also takes
+    # marine warnings for "Sydney Closed Waters".
     bom_warning_areas: tuple = field(
         default_factory=lambda: tuple(
-            a.strip() for a in _env("ALMANAC_BOM_AREAS", "Sydney Metropolitan,Metropolitan,Greater Sydney,Hawkesbury,Nepean,Parramatta River").split(",") if a.strip()
+            a.strip() for a in _env("ALMANAC_BOM_AREAS", "Sydney Metropolitan,Metropolitan,Greater Sydney,Sydney area,Hawkesbury,Nepean,Parramatta River").split(",") if a.strip()
         )
     )
     # ...and none of these (marine and surf warnings don't matter inland).

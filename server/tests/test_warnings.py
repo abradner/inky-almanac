@@ -313,3 +313,17 @@ def test_a_cancellation_page_yields_no_map():
     html = "<h1>Cancellation of Severe Thunderstorm Warning</h1>" + page(png)
     assert bom_warnings.page_map(html) == (None, None)
     assert bom_warnings.page_map(page(png))[0] == png
+
+
+def test_the_detailed_storm_warning_titled_for_the_sydney_area_counts():
+    # 15 Dec 2026, live: the detailed warning was dropped by the area filter,
+    # so the poster showed the broad warning's map instead of the storm track.
+    rss = """<?xml version="1.0"?><rss version="2.0"><channel><title>NSW</title>
+<item><title>15/15:14 EDT Severe Thunderstorm Warning for parts of Metropolitan Forecast District.</title>
+<link>http://reg.bom.gov.au/products/IDN21033.shtml</link></item>
+<item><title>15/15:15 EDT Detailed Severe Thunderstorm Warning for parts of Sydney area.</title>
+<link>http://reg.bom.gov.au/products/IDN21035.shtml</link></item>
+</channel></rss>"""
+    c = Config()
+    names = [h.where for h in bom_warnings.bom_hazards(rss, c.bom_warning_areas, c.bom_warning_ignore)]
+    assert "Detailed Severe Thunderstorm Warning" in names and "Severe Thunderstorm Warning" in names

@@ -113,7 +113,7 @@ container). The defaults live in `server/almanac/config.py`.
 | `ALMANAC_HIGH_LEADS_FROM` | 9 (before this hour the header leads with the overnight low) |
 | `ALMANAC_BOM_TOWN` | Sydney (a town name from BOM's IDN11060 forecast product) |
 | `ALMANAC_HAZARD_RADIUS_KM` | 30 |
-| `ALMANAC_BOM_AREAS`, `ALMANAC_BOM_IGNORE` | which BOM warning titles count (comma separated) |
+| `ALMANAC_BOM_AREAS`, `ALMANAC_BOM_IGNORE` | which BOM warning titles count (comma separated). The default areas include "Sydney area", the wording of BOM's detailed severe thunderstorm warning |
 | `ALMANAC_FIRE_DISTRICT` | Greater Sydney Region (empty turns the fire badge off) |
 | `ALMANAC_USB_DEVICE` | empty (USB mode off) |
 | `ALMANAC_FORECAST`, `ALMANAC_OUTLOOK`, `ALMANAC_OBSERVATIONS` | openmeteo, bom, bom (which provider supplies each kind of data; `none` turns a kind off) |
