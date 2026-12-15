@@ -1,4 +1,4 @@
-"""Home inside or outside a warning's area (bom_warnings.home_in_area), and
+"""Home inside or outside a warning's area (bom_state_map.home_in_area), and
 dismissing a warning map (button D, POST /dismiss)."""
 
 import io
@@ -15,9 +15,10 @@ from almanac import conditions, hazards as hz
 from almanac.app import Almanac
 from almanac.config import Config
 from almanac.domain import MapImage
-from almanac.providers import bom_warnings as bw
+from almanac.providers import bom_state_map as bsm, bom_warning_maps as bwm
 from almanac.providers import commons as photos, openmeteo as weather
 from almanac.render import D_BUTTON_X, badges_for, render
+from almanac.warning_rules import WarningRules
 from test_almanac import _serve, payload, vivid
 from test_warnings import page
 
@@ -27,44 +28,44 @@ PENRITH = (-33.75, 150.69)  # 50 km inland
 YELLOW = (255, 220, 0)
 
 
-def state_map(dots=bw.TEMPLATE_DOTS, size=bw.STATE_MAP_SIZE, strip=True):
+def state_map(dots=bsm.TEMPLATE_DOTS, size=bsm.STATE_MAP_SIZE, strip=True):
     """A stand-in for BOM's state warning map (not BOM's own image): land,
     sea east of x = 570, a warning strip along the coast near Sydney, and the
     template's town dots drawn over it."""
-    img = Image.new("RGB", size, bw.LAND)
+    img = Image.new("RGB", size, bsm.LAND)
     d = ImageDraw.Draw(img)
-    d.rectangle([570, 0, size[0], size[1]], fill=bw.SEA)
+    d.rectangle([570, 0, size[0], size[1]], fill=bsm.SEA)
     if strip:
         d.rectangle([552, 380, 569, 470], fill=YELLOW)
     for lat, lon in dots:
-        x, y = bw.map_xy(lat, lon)
-        d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=bw.TOWN_DOT)
+        x, y = bsm.map_xy(lat, lon)
+        d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=bsm.TOWN_DOT)
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return buf.getvalue()
 
 
 def test_home_under_a_town_dot_in_the_strip_is_inside():
-    assert bw.home_in_area(state_map(), *CENTRAL) is True
+    assert bsm.home_in_area(state_map(), *CENTRAL) is True
 
 
 def test_home_inland_of_the_strip_is_outside():
-    assert bw.home_in_area(state_map(), *PENRITH) is False
-    assert bw.home_in_area(state_map(strip=False), *CENTRAL) is False  # positive control: no strip, not inside
+    assert bsm.home_in_area(state_map(), *PENRITH) is False
+    assert bsm.home_in_area(state_map(strip=False), *CENTRAL) is False  # positive control: no strip, not inside
 
 
 def test_home_just_past_the_margin_is_outside():
-    x, y = bw.map_xy(-33.80, 151.0)  # put home 2 + MARGIN_PX + 1 px west of the strip
-    lon = (552 - bw.MARGIN_PX - 3 - bw.LON_B) / bw.LON_A
-    assert bw.home_in_area(state_map(), -33.80, lon) is False
-    lon_in = (552 - bw.MARGIN_PX - bw.LON_B) / bw.LON_A
-    assert bw.home_in_area(state_map(), -33.80, lon_in) is True
+    x, y = bsm.map_xy(-33.80, 151.0)  # put home 2 + MARGIN_PX + 1 px west of the strip
+    lon = (552 - bsm.MARGIN_PX - 3 - bsm.LON_B) / bsm.LON_A
+    assert bsm.home_in_area(state_map(), -33.80, lon) is False
+    lon_in = (552 - bsm.MARGIN_PX - bsm.LON_B) / bsm.LON_A
+    assert bsm.home_in_area(state_map(), -33.80, lon_in) is True
 
 
 def test_another_map_cannot_place_home():
-    assert bw.home_in_area(state_map(size=(700, 700)), *CENTRAL) is None  # not the template's size
-    assert bw.home_in_area(state_map(dots=bw.TEMPLATE_DOTS[:1]), *CENTRAL) is None  # Broken Hill's dot missing
-    assert bw.home_in_area(b"not a png", *CENTRAL) is None
+    assert bsm.home_in_area(state_map(size=(700, 700)), *CENTRAL) is None  # not the template's size
+    assert bsm.home_in_area(state_map(dots=bsm.TEMPLATE_DOTS[:1]), *CENTRAL) is None  # Broken Hill's dot missing
+    assert bsm.home_in_area(b"not a png", *CENTRAL) is None
 
 
 def _hazard(name="Severe Weather Warning", stamp="07/04:34 EDT"):
@@ -75,7 +76,7 @@ def _hazard(name="Severe Weather Warning", stamp="07/04:34 EDT"):
 def test_a_warning_that_leaves_home_out_is_a_notice_not_a_map(tmp_path):
     c = Config(cache_dir=tmp_path, latitude=PENRITH[0], longitude=PENRITH[1])
     hs = [_hazard()]
-    assert bw.load_warning_map(c, hs, 1000, lambda u: page(state_map())) is None
+    assert bwm.load_warning_map(c, hs, 1000, lambda u: page(state_map()), WarningRules.from_config(c)) is None
     assert hs[0].outside and not hs[0].specific
     assert hz.alert_id(hs) == ""  # so no immediate redraw for it either
     b = badges_for(conditions.Conditions(hazards=hs))
@@ -85,14 +86,14 @@ def test_a_warning_that_leaves_home_out_is_a_notice_not_a_map(tmp_path):
 def test_a_warning_that_covers_home_brings_its_map_with_a_key(tmp_path):
     c = Config(cache_dir=tmp_path, latitude=CENTRAL[0], longitude=CENTRAL[1])
     hs = [_hazard()]
-    w = bw.load_warning_map(c, hs, 1000, lambda u: page(state_map()))
+    w = bwm.load_warning_map(c, hs, 1000, lambda u: page(state_map()), WarningRules.from_config(c))
     assert w is not None and w.key == "Severe Weather Warning" and hs[0].specific
 
 
 def test_a_map_home_cannot_be_placed_on_still_shows(tmp_path):
     c = Config(cache_dir=tmp_path, latitude=PENRITH[0], longitude=PENRITH[1])
     hs = [_hazard()]
-    assert bw.load_warning_map(c, hs, 1000, lambda u: page(state_map(size=(700, 700)))) is not None
+    assert bwm.load_warning_map(c, hs, 1000, lambda u: page(state_map(size=(700, 700))), WarningRules.from_config(c)) is not None
 
 
 # ------------------------------------------------------------------ dismissing
@@ -258,7 +259,7 @@ def test_every_warning_is_classified_before_the_key(tmp_path):
                       url="http://reg.bom.gov.au/products/IDN21035.shtml", titled=True)
     hs = [storm, _hazard()]
     pages = {"IDN21035": page(state_map(size=(700, 700))), "IDN21037": page(state_map())}
-    w = bw.load_warning_map(c, hs, 1000, lambda u: pages[u.rsplit("/", 1)[1][:8]])
+    w = bwm.load_warning_map(c, hs, 1000, lambda u: pages[u.rsplit("/", 1)[1][:8]], WarningRules.from_config(c))
     assert w.title == "Detailed Severe Thunderstorm Warning"
     assert w.key == "Detailed Severe Thunderstorm Warning" and hs[1].outside
 

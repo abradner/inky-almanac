@@ -12,6 +12,7 @@ from almanac.providers import openmeteo as weather
 from almanac.config import Config
 from almanac.palette import BLACK, ORANGE, RED, WHITE, YELLOW
 from almanac.render import MAX_BADGES, badges_for
+from almanac.warning_rules import WarningRules
 
 SYD = ZoneInfo("Australia/Sydney")
 HOME = (-33.87, 151.21)  # central Sydney
@@ -125,7 +126,7 @@ def test_hazardwatch_page_without_data_raises():
 
 def test_bom_warnings_filtered_to_home_areas():
     c = Config()
-    got = bom_warnings.bom_hazards(BOM_RSS, c)
+    got = bom_warnings.bom_hazards(BOM_RSS, WarningRules.from_config(c))
     assert [(h.where, h.level, h.kind) for h in got] == [
         ("Severe Thunderstorm Warning", "watch", "storm"),
         ("Flood Watch", "advice", "flood"),

@@ -25,7 +25,7 @@ REGISTRY = {
         "hazardwatch": "hazardwatch:HazardWatch",
         "bom": "bom_warnings:BomWarnings",
     },
-    "warning_maps": {"bom": "bom_warnings:BomWarningMaps"},
+    "warning_maps": {"bom": "bom_warning_maps:BomWarningMaps"},
     "fire_danger": {"rfs": "rfs_fire_danger:RfsFireDanger"},
     "air_quality": {"openmeteo": "openmeteo_air:OpenMeteoAir"},
     "photos": {"commons": "commons:CommonsPhotos"},

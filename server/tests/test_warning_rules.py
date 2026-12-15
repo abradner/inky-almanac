@@ -4,8 +4,9 @@ well as by area, and the BOM/SES rules that used to be hard-coded."""
 from dataclasses import replace
 
 from almanac import hazards as hz
+from almanac.warning_rules import WarningRules
 from almanac.config import Config, parse_pairs
-from almanac.providers import bom_warnings, hazardwatch
+from almanac.providers import bom_warning_maps, bom_warnings, hazardwatch
 from test_hazards_bom import HOME, hazardwatch_html, ses_alert, square
 
 # Live BOM NSW titles, 7 and 15 Dec 2026.
@@ -28,12 +29,12 @@ def rss(*titles, link="http://reg.bom.gov.au/products/IDN99999.shtml"):
 
 
 def names(xml, cfg):
-    return [h.where for h in bom_warnings.bom_hazards(xml, cfg)]
+    return [h.where for h in bom_warnings.bom_hazards(xml, WarningRules.from_config(cfg))]
 
 
 def test_live_titles_get_their_categories():
-    rules = Config().warning_categories
-    assert {t: hz.category_of(t, rules) for t in LIVE} == LIVE
+    rules = WarningRules.from_config(Config())
+    assert {t: rules.category_of(t) for t in LIVE} == LIVE
 
 
 def test_an_excluded_category_is_dropped_even_when_it_names_home():
@@ -56,10 +57,10 @@ def test_exclude_wins_over_include_and_over_a_product():
 
 def test_specific_and_advice_words_come_from_config():
     c = Config()
-    [h] = bom_warnings.bom_hazards(rss("Severe Weather Warning for Sydney Metropolitan"), c)
+    [h] = bom_warnings.bom_hazards(rss("Severe Weather Warning for Sydney Metropolitan"), WarningRules.from_config(c))
     assert h.specific and h.level == "watch" and h.category == "severe weather" and h.kind == "weather"
     [h] = bom_warnings.bom_hazards(rss("Severe Weather Warning for Sydney Metropolitan"),
-                                   replace(c, bom_specific=("flood warning",), bom_advice_words=("severe",)))
+                                   WarningRules.from_config(replace(c, bom_specific=("flood warning",), bom_advice_words=("severe",))))
     assert not h.specific and h.level == "advice"
 
 
@@ -81,17 +82,17 @@ def test_the_map_shown_first_comes_from_config(tmp_path):
     c = Config(cache_dir=tmp_path)
     hs = [hz.Hazard("storm", "watch", "A", None, "BOM", ident="a", url="http://x/IDN21033.shtml", titled=True),
           hz.Hazard("storm", "watch", "B", None, "BOM", ident="b", url="http://x/IDN21035.shtml", titled=True)]
-    assert bom_warnings.load_warning_map(c, list(hs), 1000, lambda u: page(map_png())).title == "B"
+    assert bom_warning_maps.load_warning_map(c, list(hs), 1000, lambda u: page(map_png()), WarningRules.from_config(c)).title == "B"
     c2 = replace(c, bom_map_first=("IDN21033",), cache_dir=tmp_path / "2")
     c2.cache_dir.mkdir()
-    assert bom_warnings.load_warning_map(c2, list(hs), 1000, lambda u: page(map_png())).title == "A"
+    assert bom_warning_maps.load_warning_map(c2, list(hs), 1000, lambda u: page(map_png()), WarningRules.from_config(c2)).title == "A"
 
 
 def _ses(event, geometry, **kw):
     alert = ses_alert("s1", "Watch and Act", "Somewhere")
     alert["info"]["event"] = event
     html = hazardwatch_html([alert], [{"geometry": geometry, "properties": {"alertIdentifier": "s1"}}])
-    return hazardwatch.ses_hazards(hazardwatch.hazardwatch_data(html), *HOME, radius_km=30, **kw)
+    return hazardwatch.ses_hazards(hazardwatch.hazardwatch_data(html), *HOME, radius_km=30, rules=replace(WarningRules.from_config(Config()), **kw))
 
 
 def test_ses_include_reaches_past_the_radius_and_exclude_drops_close_ones():

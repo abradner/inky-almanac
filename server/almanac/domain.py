@@ -220,7 +220,7 @@ class MapImage:
     area: str = ""
     issued: str = ""
     credit: str = ""
-    key: str = ""  # what dismissing this map is for (bom_warnings.warning_key)
+    key: str = ""  # what dismissing this map is for (bom_warning_maps.warning_key)
     captioned: bool = False  # the map prints its own issue time and source
 
 
