@@ -32,8 +32,9 @@ DETAILED_STORM = "IDN21035"
 SPECIFIC_BOM = ("severe thunderstorm warning", "severe weather warning", "flood warning")
 
 
-def bom_hazards(rss_xml, areas, ignore):
-    """BOM NSW warnings whose title names one of `areas` and none of `ignore`."""
+def bom_hazards(rss_xml, areas, ignore, products=()):
+    """BOM NSW warnings whose title names one of `areas` (or whose page is
+    one of `products`, whatever its title says) and none of `ignore`."""
     out = []
     root = ET.fromstring(rss_xml)
     for item in root.iter("item"):
@@ -41,7 +42,9 @@ def bom_hazards(rss_xml, areas, ignore):
         # "10/04:40 EDT Severe Thunderstorm Warning for ..." -> drop the stamp
         title = re.sub(r"^\d{1,2}/\d{2}:\d{2}\s+\w+\s+", "", raw)
         low = title.lower()
-        if not any(a.lower() in low for a in areas) or any(i.lower() in low for i in ignore):
+        link = (item.findtext("link") or "").strip()
+        ours = any(p and p in link for p in products)
+        if not (ours or any(a.lower() in low for a in areas)) or any(i.lower() in low for i in ignore):
             continue
         if low.startswith(("final", "cancellation")):
             continue
@@ -51,7 +54,7 @@ def bom_hazards(rss_xml, areas, ignore):
         kind = "flood" if "flood" in low else "storm" if "thunderstorm" in low else "weather"
         level = "advice" if "watch" in name.lower() or "minor" in name.lower() else "watch"
         specific = any(s in name.lower() for s in SPECIFIC_BOM) and "watch" not in name.lower()
-        link = (item.findtext("link") or "").strip() or None
+        link = link or None
         # The raw title carries the issue time, so a reissue is a new alert.
         out.append(Hazard(kind, level, name, None, "BOM", specific=specific, ident="BOM:" + raw,
                           url=link, detail=area, titled=True))
@@ -187,7 +190,7 @@ class BomWarnings(CachedHazardFeed):
         check_rss(data)
 
     def parse(self, data, now):
-        return bom_hazards(data, self.cfg.bom_warning_areas, self.cfg.bom_warning_ignore)
+        return bom_hazards(data, self.cfg.bom_warning_areas, self.cfg.bom_warning_ignore, self.cfg.bom_warning_products)
 
 
 def load_warning_map(cfg, hazards, now, get_text):

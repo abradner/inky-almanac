@@ -46,6 +46,16 @@ class Config:
             a.strip() for a in _env("ALMANAC_BOM_AREAS", "Sydney Metropolitan,Metropolitan,Greater Sydney,Sydney area,Hawkesbury,Nepean,Parramatta River").split(",") if a.strip()
         )
     )
+    # BOM products that always count, whatever their title names: the
+    # detailed severe thunderstorm warning for Sydney (IDN21035) is titled
+    # by whichever areas the storms are over ("parts of Sydney area",
+    # "parts of Sydney and Wollondilly/Wingecarribee areas", both 15 Dec
+    # 2026), which no fixed area list keeps up with.
+    bom_warning_products: tuple = field(
+        default_factory=lambda: tuple(
+            p.strip() for p in _env("ALMANAC_BOM_PRODUCTS", "IDN21035").split(",") if p.strip()
+        )
+    )
     # ...and none of these (marine and surf warnings don't matter inland).
     bom_warning_ignore: tuple = field(
         default_factory=lambda: tuple(
