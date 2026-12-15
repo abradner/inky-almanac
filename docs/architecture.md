@@ -32,7 +32,7 @@ Two rules hold everything together:
    scheduling read `domain.py` and `hazards.Hazard`. `tests/test_boundaries.py`
    enforces it.
 
-## HTTP surface (`server/almanac/app.py`)
+## HTTP surface (`server/almanac/http_api.py`)
 
 | Route | Who calls it | What it returns |
 |---|---|---|
@@ -52,8 +52,8 @@ a cross-origin `Origin`.
 
 ## The poster cache and the alert id
 
-`Almanac.poster(now)` caches renders under the key
-`(hour slot, poster day, shuffle count, alert id)`, keeping the last six.
+`Almanac.poster(now)` caches renders (`poster_cache.PosterCache`) under the key
+`(hour slot, poster day, shuffle count, alert id, warning state)`, keeping the last six.
 Because the alert id is in the key, anything that changes it mid-hour makes
 a new poster at once.
 
@@ -77,7 +77,10 @@ most tests live.
 
 | Module | Owns |
 |---|---|
-| `app.py` | HTTP handler, `Almanac` (composition root: builds providers, poster cache, alert id, radar mode), background threads in `main()` |
+| `app.py` | `Almanac` (composition root: builds providers, the poster, alert id, radar mode), background threads and the server in `main()` (`python -m almanac.app`) |
+| `http_api.py` | the request handler, routes and status page; `make_handler(almanac)` |
+| `state.py` | persisted UI state, one store per JSON file in the cache dir: `DismissalStore`, `ShuffleStore`, `FrameSeen` |
+| `poster_cache.py` | `PosterCache`: the last six renders, looked up by key or by hash |
 | `config.py` | every `ALMANAC_*` setting and its default (central Sydney) |
 | `domain.py` | the domain types and `apply_outlook` |
 | `hazards.py` | `Hazard`, ranking, `alert_id`, dedupe, distance to a polygon edge |

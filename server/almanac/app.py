@@ -1,37 +1,36 @@
-"""HTTP service the frame polls.
+"""The Almanac: composes the poster, and the service entry point.
 
-GET  /frame.json   {hash, size, sleep_minutes, ...}: cheap; the frame compares hash
-GET  /frame.png    the poster as a 4-bit indexed PNG whose indices are panel inks
-GET  /preview.png  the same poster in the inks' real-world colours, for browsers
-GET  /alert.json   {id, [mode, min_gap_s]}: what the frame polls between wakes
-POST /shuffle      pick a different photo for the rest of today
-POST /mode?set=radar|normal   radar mode (button C; see radar.py)
-POST /dismiss      hide the warning map in force, or show it again (button D)
-GET  /             a small status page with the preview
+Almanac builds the providers, the alert id, radar mode and the poster for a
+moment; it owns no HTTP and no files. The pieces it uses live elsewhere:
 
-Add ?at=2026-11-10T21:30 to any GET to render for another moment (debugging).
+  http_api.py       the request handler and routes (GET /frame.json, /frame.png,
+                    /preview.png, /alert.json, /, POST /shuffle, /mode, /dismiss)
+  state.py          persisted UI state: dismissal, shuffle count, frame last seen
+  poster_cache.py   the recent-renders cache behind Almanac.poster
+
+main() (python -m almanac.app) starts the background feed threads and the
+HTTP server.
 """
 
 import hashlib
-from html import escape
 import io
 import json
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from http.server import ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
 from . import conditions, facts, observed, providers, radar as radar_mod, schedule
 from .config import Config
 from .anchor import anchor_temps
 from .domain import apply_outlook
+from .http_api import make_handler
+from .poster_cache import PosterCache
 from .providers.cache import offline
-from .palette import to_preview
 from .render import render
+from .state import DismissalStore, FrameSeen, ShuffleStore
 
 
 ALERT_POLL_MINUTES = 2  # how often a USB-powered frame asks /alert.json
@@ -39,18 +38,19 @@ ALERT_REFRESH_S = 90  # how often the renderer re-reads the hazard feeds
 OBS_CHECK_S = 60  # how often to ask the observations provider (it rate-limits itself)
 DEFAULT_FORECAST_TTL_S = 20 * 60  # for a forecast provider that doesn't say
 RADAR_CHECK_S = 60  # how often the radar fetcher wakes in radar mode (the provider keeps to its cadence)
-RADAR_FIRST_FRAME_WAIT_S = 20  # how long POST /mode?set=radar waits for a first frame
 LIVE_SLACK_S = 120  # a `now` this close to the clock is live, not a ?at= render
 
 
 class Almanac:
     def __init__(self, cfg, *, weather_loader=None, photo_loader=None, conditions_loader=None, bom_loader=None,
-                 observations_loader=None, radar_loader=None):
+                 observations_loader=None, radar_loader=None, dismissals=None, shuffles=None, frame_seen=None):
         self.cfg = cfg
         self.tz = ZoneInfo(cfg.timezone)
         self.cfg.cache_dir.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-        self._cache = {}
+        self._posters = PosterCache()
+        self.dismissals = dismissals or DismissalStore(cfg.cache_dir)
+        self.shuffles = shuffles or ShuffleStore(cfg.cache_dir)
+        self._frame_seen = frame_seen or FrameSeen(cfg.cache_dir)
         # Requests read caches only (the providers get the offline
         # transport); refresh_feeds() (a background thread in production)
         # does the network work, so a slow or dead feed can never make the
@@ -66,11 +66,6 @@ class Almanac:
             lambda now: observed.summarise(p.observations.logs(), now) if p.observations else None
         )
         self.ota_dir = Path(__file__).resolve().parents[1] / "ota"  # signed frame release
-        self._seen_path = cfg.cache_dir / "frame-last-seen.json"
-        try:  # (unix time, client address) of the frame's last poll
-            self.last_seen = tuple(json.loads(self._seen_path.read_text()))
-        except (OSError, ValueError):
-            self.last_seen = None
         self.on_change = []  # callbacks run after /shuffle (USB mode pushes at once)
         self._held_fact = None  # (since, minutes, id, drawn state, slot): see _fact_alert
         self._held_lock = threading.Lock()
@@ -83,25 +78,25 @@ class Almanac:
         self.radar_wanted = threading.Event()  # wakes the radar thread
         self.radar_fetched = threading.Event()  # set after each radar fetch attempt
 
-    # -- a dismissed warning map (button D) survives restarts
+    @property
+    def last_seen(self):
+        """(unix time, client address) of the frame's last poll, or None."""
+        return self._frame_seen.last
+
+    # -- a dismissed warning map (button D) survives restarts (state.DismissalStore)
     def _dismiss_path(self):
-        return self.cfg.cache_dir / "dismissed-warning.json"
+        return self.dismissals.path
 
     def dismissed_key(self):
-        try:
-            return json.loads(self._dismiss_path().read_text()).get("key") or ""
-        except (OSError, ValueError, AttributeError):
-            return ""
+        return self.dismissals.key()
 
     def _set_dismissed(self, key):
         """Save (or clear, with "") the dismissal. Raises OSError: a press
         that didn't stick must not be reported as done."""
         if key:
-            tmp = self._dismiss_path().with_suffix(".tmp")
-            tmp.write_text(json.dumps({"key": key}))
-            tmp.replace(self._dismiss_path())
+            self.dismissals.save(key)
         else:
-            self._dismiss_path().unlink(missing_ok=True)
+            self.dismissals.clear()
 
     def _forget_dismissal(self, now, why):
         if not self._live(now):
@@ -145,41 +140,25 @@ class Almanac:
             return ""
         state = "shown" if self.dismissed_key() == warning.key else "dismissed"
         self._set_dismissed(warning.key if state == "dismissed" else "")
-        with self._lock:
-            self._cache.clear()
+        self._posters.clear()
         for callback in self.on_change:
             callback()
         return state
 
-    # -- shuffle state survives restarts, resets each day
-    def _shuffle_path(self):
-        return self.cfg.cache_dir / "shuffle.json"
-
+    # -- shuffle state survives restarts, resets each day (state.ShuffleStore)
     def shuffle_count(self, day):
-        try:
-            s = json.loads(self._shuffle_path().read_text())
-            return s["n"] if s.get("day") == day.isoformat() else 0
-        except (OSError, ValueError, KeyError):
-            return 0
+        return self.shuffles.count(day)
 
     def shuffle(self, now):
         day, _ = schedule.poster_day(now, self.cfg.tomorrow_from_hour)
-        n = self.shuffle_count(day) + 1
-        tmp = self._shuffle_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps({"day": day.isoformat(), "n": n}))
-        tmp.replace(self._shuffle_path())
-        with self._lock:
-            self._cache.clear()
+        n = self.shuffles.bump(day)
+        self._posters.clear()
         for callback in self.on_change:
             callback()
         return n
 
     def saw_frame(self, address):
-        self.last_seen = (time.time(), address)
-        try:
-            self._seen_path.write_text(json.dumps(self.last_seen))
-        except OSError:
-            pass
+        self._frame_seen.saw(address)
 
     def now(self, at=None):
         if at:
@@ -225,8 +204,8 @@ class Almanac:
         # The dismissal is part of the key too: a render that read the
         # conditions before a D press must not be served after it.
         key = (schedule.slot(now), day, shuffle, alert, getattr(cond, "warning_state", ""))
-        with self._lock:
-            hit = self._cache.get(key)
+        with self._posters.lock:
+            hit = self._posters.get(key)
             if hit:
                 return hit
             photo = self._photo(day, shuffle) if view is None else None
@@ -248,11 +227,7 @@ class Almanac:
                 "tomorrow": is_tomorrow,
                 "rendered_at": time.time(),
             }
-            # Keep a few recent renders so /frame.png?h= can always serve the
-            # exact bytes a /frame.json answer described, even across the hour.
-            self._cache[key] = entry
-            while len(self._cache) > 6:
-                self._cache.pop(next(iter(self._cache)))
+            self._posters.put(key, entry)
             return entry
 
     def conditions(self, day, is_tomorrow, now):
@@ -387,12 +362,7 @@ class Almanac:
         return min(base, held[1] * 60 - 60)  # a minute's slack for the 5-minute refresher
 
     def by_hash(self, digest):
-        # No lock: a render in progress can hold it for a while, and list() of
-        # a dict's values is atomic under the GIL.
-        for entry in list(self._cache.values()):
-            if entry["hash"] == digest:
-                return entry
-        return None
+        return self._posters.by_hash(digest)
 
     def ota_manifest(self):
         """The signed over-the-air release (see scripts/sign_ota.py), if any."""
@@ -422,134 +392,6 @@ class Almanac:
         if code:
             info["code"] = code
         return info
-
-
-def make_handler(app):
-    class Handler(BaseHTTPRequestHandler):
-        server_version = "inky-almanac/1.0"
-
-        def _send(self, status, body, ctype, extra=None):
-            self.send_response(status)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            for k, v in (extra or {}).items():
-                self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
-
-        def _json(self, obj, status=HTTPStatus.OK):
-            self._send(status, json.dumps(obj).encode(), "application/json")
-
-        def do_HEAD(self):
-            self.do_GET()
-
-        def do_GET(self):
-            url = urlparse(self.path)
-            at = parse_qs(url.query).get("at", [None])[0]
-            try:
-                now = app.now(at)
-            except ValueError:
-                return self._json({"error": "bad ?at="}, HTTPStatus.BAD_REQUEST)
-            try:
-                if url.path == "/frame.json":
-                    if not at:
-                        app.saw_frame(self.client_address[0])
-                    return self._json(app.frame_info(now))
-                if url.path == "/frame.png":
-                    want = parse_qs(url.query).get("h", [None])[0]
-                    if want:
-                        p = app.by_hash(want)
-                        if p is None:  # gone (shuffled or evicted): the frame re-reads /frame.json
-                            return self._json({"error": "unknown hash"}, HTTPStatus.NOT_FOUND)
-                    else:
-                        p = app.poster(now)
-                    return self._send(HTTPStatus.OK, p["png"], "image/png", {"ETag": p["hash"]})
-                if url.path == "/preview.png":
-                    buf = io.BytesIO()
-                    to_preview(app.poster(now)["canvas"]).save(buf, "PNG")
-                    return self._send(HTTPStatus.OK, buf.getvalue(), "image/png")
-                if url.path == "/ota/almanac_frame.py":
-                    try:
-                        body = (app.ota_dir / "almanac_frame.py").read_bytes()
-                    except OSError:
-                        return self._json({"error": "no release"}, HTTPStatus.NOT_FOUND)
-                    return self._send(HTTPStatus.OK, body, "text/x-python")
-                if url.path == "/alert.json":
-                    return self._json(app.alert_info(now))
-                if url.path == "/healthz":
-                    return self._send(HTTPStatus.OK, b"ok\n", "text/plain")
-                if url.path == "/":
-                    info = app.frame_info(now)
-                    info["conditions"] = app.poster(now)["conditions"]
-                    if app.last_seen:
-                        seen = datetime.fromtimestamp(app.last_seen[0], app.tz)
-                        info["frame_last_seen"] = f"{seen:%a %H:%M} from {app.last_seen[1]}"
-                    else:
-                        info["frame_last_seen"] = "not since the server started"
-                    return self._send(HTTPStatus.OK, _index(info).encode(), "text/html; charset=utf-8")
-            except Exception as e:  # never let one bad render kill the server
-                self.log_error("render failed: %r", e)
-                return self._json({"error": "render failed"}, HTTPStatus.INTERNAL_SERVER_ERROR)
-            self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
-
-        def do_POST(self):
-            url = urlparse(self.path)
-            if url.path in ("/shuffle", "/mode", "/dismiss"):
-                origin = self.headers.get("Origin")
-                if origin and urlparse(origin).netloc != self.headers.get("Host"):
-                    return self._json({"error": "cross-origin"}, HTTPStatus.FORBIDDEN)
-            if url.path == "/mode":
-                mode = parse_qs(url.query).get("set", [None])[0]
-                if mode not in radar_mod.MODES:
-                    return self._json({"error": "set=radar or set=normal"}, HTTPStatus.BAD_REQUEST)
-                if mode == radar_mod.RADAR and not app.radar_available:
-                    return self._json({"error": "no radar configured"}, HTTPStatus.CONFLICT)
-                try:
-                    app.set_mode(mode, wait_s=RADAR_FIRST_FRAME_WAIT_S)
-                except Exception as e:
-                    self.log_error("mode change failed: %r", e)
-                    return self._json({"error": "mode change failed"}, HTTPStatus.INTERNAL_SERVER_ERROR)
-                if "text/html" in self.headers.get("Accept", ""):
-                    return self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": "/"})
-                return self._json({"mode": mode})
-            if url.path == "/dismiss":
-                try:
-                    state = app.toggle_dismiss(app.now())
-                except Exception as e:
-                    self.log_error("dismiss failed: %r", e)
-                    return self._json({"error": "dismiss failed"}, HTTPStatus.INTERNAL_SERVER_ERROR)
-                if "text/html" in self.headers.get("Accept", ""):
-                    return self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": "/"})
-                return self._json({"warning_map": state})
-            if url.path == "/shuffle":
-                try:
-                    n = app.shuffle(app.now())
-                except Exception as e:
-                    self.log_error("shuffle failed: %r", e)
-                    return self._json({"error": "shuffle failed"}, HTTPStatus.INTERNAL_SERVER_ERROR)
-                if "text/html" in self.headers.get("Accept", ""):
-                    return self._send(HTTPStatus.SEE_OTHER, b"", "text/plain", {"Location": "/"})
-                return self._json({"shuffle": n})
-            self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
-
-    return Handler
-
-
-def _index(info):
-    rows = "".join(f"<tr><th>{escape(str(k))}</th><td>{escape(str(v))}</td></tr>" for k, v in info.items())
-    return f"""<!doctype html><meta charset=utf-8><title>Inky Almanac</title>
-<style>body{{font:15px system-ui;margin:2em;max-width:820px}}img{{width:800px;border:1px solid #888}}
-th{{text-align:left;padding-right:1em}}</style>
-<h1>Inky Almanac</h1><img src="/preview.png" alt="poster preview">
-<table>{rows}</table>
-<form method=post action=/shuffle><button>Different photo</button></form>
-<form method=post action="/mode?set={"normal" if info.get("mode") == "radar" else "radar"}"><button>{
-"Back to the photo" if info.get("mode") == "radar" else "Radar mode"}</button></form>
-{"" if not info.get("warning_map") else '<form method=post action=/dismiss><button>' + (
-"Show the warning map" if info["warning_map"] == "dismissed" else "Dismiss the warning map") + "</button></form>"}
-<p>The frame picks up a change at its next wake (or press A on the frame).</p>"""
 
 
 def main():

@@ -683,7 +683,7 @@ def _serve(app):
     import threading
     from http.server import ThreadingHTTPServer
 
-    from almanac.app import make_handler
+    from almanac.http_api import make_handler
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
