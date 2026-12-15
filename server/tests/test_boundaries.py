@@ -26,7 +26,8 @@ PROVIDER_STRINGS = (
 
 
 def business_modules():
-    return sorted(p for p in ALMANAC.glob("*.py"))
+    # almanac/render/ is a package of business logic too.
+    return sorted([*ALMANAC.glob("*.py"), *(ALMANAC / "render").glob("*.py")])
 
 
 def _imports(path, root=ALMANAC.parent):
@@ -62,7 +63,7 @@ def provider_imports(path, root=ALMANAC.parent):
     return hits
 
 
-@pytest.mark.parametrize("path", business_modules(), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", business_modules(), ids=lambda p: p.relative_to(ALMANAC).as_posix())
 def test_business_logic_never_imports_a_provider_module(path):
     if path.name == "app.py":
         pytest.skip("app.py is the composition root")
@@ -87,7 +88,7 @@ def _code_strings(path):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
 
 
-@pytest.mark.parametrize("path", [p for p in business_modules() if p.name != "config.py"], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [p for p in business_modules() if p.name != "config.py"], ids=lambda p: p.relative_to(ALMANAC).as_posix())
 def test_business_logic_has_no_provider_names_or_field_formats(path):
     # config.py is exempt: it names the default adapters and stations.
     found = [(s, word) for s in _code_strings(path) for word in PROVIDER_STRINGS if word.lower() in s.lower()]

@@ -183,6 +183,6 @@ Known coupling left: the warning map's ink table (`dither.map_ink`) is tuned
 to BOM's map colours; a map provider with a different palette would want its
 own table or to deliver ink-ready images.
 
-To add a badge, add it in `render.badges_for`. Use the inks that mean
+To add a badge, add it in `render.badges.badges_for`. Use the inks that mean
 something (`palette.py`), and keep the text free of numbers that drift. Every
 change to the picture costs a 40-second refresh.

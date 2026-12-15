@@ -16,7 +16,7 @@ traps are in [gotchas.md](gotchas.md).
  Open-Meteo ERA5     ┘                                                     │        almanac_frame.py
                              request path (cache-only)  ◄──────────────────┘          wake ─► GET /frame.json
                                providers ─► domain types ─► facts/anchor/observed      │ hash changed? GET /frame.png?h=
-                               ─► render.py ─► 4-bit PNG, indices = inks  ──────────►  │ draw (PNG_COPY), maybe OTA
+                               ─► render/ ─► 4-bit PNG, indices = inks  ──────────►  │ draw (PNG_COPY), maybe OTA
                                                                                        │ sleep: battery = power off
                              GET /alert.json  ◄──────────── every 2 min on USB power ─ │        USB = buttons + alert poll
 ```
@@ -92,7 +92,7 @@ most tests live.
 | `normals.py` | the `Normals` interface (`normal_max`, `normal_uv`) and a placeholder table |
 | `schedule.py` | next wake (HH:01 within the refresh window, computed in UTC), poster day (tomorrow from 18:00), hour slot |
 | `radar.py` | radar mode's rules: what counts as rain (not clutter), entering, leaving, rain near home, `min_gap_s`, the roughly-same hold, reissue-proof hazard keys |
-| `render.py` | the poster: photo or map or radar on the left, the side panel, chart, badges, caption |
+| `render/` | the poster, a package with one module per section: `__init__` (`render`, `draw_side`, and the re-exports the rest of the code uses), `layout` (W, H, the live `PHOTO_W`/`SIDE_X`/`SIDE_W`, `set_layout`, `Recorder`), `fonts`, `text` (fit, wrap, small formats), `picture` (photo, warning map, radar, placeholder), `keys` (button keys, dismiss), `header`, `forecast_line`, `hero` (coming hour, facts table), `chart` (hourly chart and label placement), `sun`, `caption` (caption lines, warning list), `badges`. Read the layout as `layout.SIDE_X`, never `from .layout import SIDE_X`: `set_layout` rebinds it and a copy goes stale |
 | `radar_poster.py` | a radar frame drawn in fixed inks and stipples |
 | `dither.py` | Atkinson dithering in CIELAB; `map_ink`, the fixed ink table for BOM warning maps |
 | `palette.py` | the seven inks (pen order and estimated RGB), preview conversion, the photo colour screen |
