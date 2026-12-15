@@ -507,7 +507,7 @@ def _serve(app):
     import threading
     from http.server import ThreadingHTTPServer
 
-    from almanac.app import make_handler
+    from almanac.http_api import make_handler
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -515,9 +515,9 @@ def _serve(app):
 
 
 def test_mode_endpoint(tmp_path, monkeypatch):
-    import almanac.app
+    import almanac.http_api
 
-    monkeypatch.setattr(almanac.app, "RADAR_FIRST_FRAME_WAIT_S", 0.05)  # no radar thread here to wait for
+    monkeypatch.setattr(almanac.http_api, "RADAR_FIRST_FRAME_WAIT_S", 0.05)  # no radar thread here to wait for
     app = radar_app(tmp_path, radar=recorded(tmp_path / "r"))
     srv, base = _serve(app)
     try:
